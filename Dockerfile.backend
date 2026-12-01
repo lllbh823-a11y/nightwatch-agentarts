@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY mcp-servers/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY mcp-servers /app/mcp-servers
+COPY agentarts-skills /app/agentarts-skills
+COPY bff-gateway /app/bff-gateway
+
+ENV PYTHONPATH=/app/mcp-servers
+EXPOSE 8201 8202 8000

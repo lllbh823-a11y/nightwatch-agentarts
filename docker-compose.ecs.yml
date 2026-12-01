@@ -1,0 +1,41 @@
+services:
+  bff-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: uvicorn app:app --app-dir /app/bff-gateway --host 0.0.0.0 --port 8000
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./knowledge-base/generated:/app/knowledge-base/generated
+    restart: unless-stopped
+
+  observe-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: uvicorn observe_mcp:app --app-dir /app/mcp-servers --host 0.0.0.0 --port 8201
+    env_file:
+      - .env
+    ports:
+      - "8201:8201"
+    restart: unless-stopped
+
+  action-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: uvicorn action_mcp:app --app-dir /app/mcp-servers --host 0.0.0.0 --port 8202
+    env_file:
+      - .env
+    environment:
+      - BFF_INTERNAL_URL=http://bff-gateway:8000
+    ports:
+      - "8202:8202"
+    volumes:
+      - ./knowledge-base/generated:/app/knowledge-base/generated
+    depends_on:
+      - bff-gateway
+    restart: unless-stopped
