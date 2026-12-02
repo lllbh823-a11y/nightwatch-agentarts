@@ -10,6 +10,7 @@
 
 1. 运行打包校验脚本：
    ```bash
+   python -m pip install -r agentarts-skills/requirements.txt
    python agentarts-skills/package_skills.py
    ```
-2. 将生成的 `agentarts-skills/dist/*.zip`（均 < 10KB）依次上传至华为云 AgentArts 控制台 **Skill 管理 → 导入 Skill**，等待状态变为 `active` 后挂载至对应子智能体即可。
+2. 将生成的 `agentarts-skills/dist/*.zip` 依次上传至华为云 AgentArts 控制台 **Skill 管理 → 导入 Skill**，等待状态变为 `active` 后挂载至对应子智能体。每个 ZIP 上限为 10 MiB，解压后总内容上限为 50 MiB。

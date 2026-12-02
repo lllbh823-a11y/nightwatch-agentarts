@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -13,41 +13,61 @@ if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
 from common.arena_client import ArenaClient
+from common.http_policy import resolve_bearer_token
 from common.mcp_protocol import MCPToolSpec, create_mcp_app
 
 
-def build_observe_app(arena: ArenaClient | None = None, bearer_token: str | None = None):
+def _bounded_int(args: dict[str, Any], name: str, default: int, maximum: int) -> int:
+    value = args.get(name, default)
+    if type(value) is not int or not 1 <= value <= maximum:
+        raise ValueError(f"{name} must be an integer between 1 and {maximum}")
+    return value
+
+
+def build_observe_app(
+    arena: ArenaClient | None = None,
+    bearer_token: str | None = None,
+    telemetry_url: str | None = None,
+):
     client = arena or ArenaClient()
-    token = bearer_token if bearer_token is not None else os.getenv("MCP_OBSERVE_TOKEN", "nw-observe-dev-token")
+    token = bearer_token if bearer_token is not None else resolve_bearer_token("MCP_OBSERVE_TOKEN", "nw-observe-dev-token")
+
+    @asynccontextmanager
+    async def resources(_app):
+        try:
+            yield
+        finally:
+            if arena is None:
+                await client.aclose()
 
     async def list_active_alerts(args: dict[str, Any]) -> dict[str, Any]:
-        return await client.get_alerts(status=str(args.get("status", "firing")))
+        return await client.get_alerts(status=args.get("status", "firing"))
 
     async def get_service_topology(_args: dict[str, Any]) -> dict[str, Any]:
         return await client.get_topology()
 
     async def query_metrics(args: dict[str, Any]) -> dict[str, Any]:
         return await client.query_metrics(
-            service_id=str(args["service_id"]),
-            metric=str(args["metric"]),
-            window_minutes=int(args.get("window_minutes", 15)),
+            service_id=args["service_id"],
+            metric=args["metric"],
+            window_minutes=_bounded_int(args, "window_minutes", 15, 1440),
         )
 
     async def fetch_service_logs(args: dict[str, Any]) -> dict[str, Any]:
         return await client.fetch_logs(
-            service_id=str(args["service_id"]),
-            level=str(args.get("level", "ERROR")),
-            limit=int(args.get("limit", 30)),
+            service_id=args["service_id"],
+            level=args.get("level", "ERROR").upper(),
+            limit=_bounded_int(args, "limit", 30, 200),
         )
 
     async def get_recent_deployments(args: dict[str, Any]) -> dict[str, Any]:
         return await client.get_deployments(
-            service_id=str(args["service_id"]),
-            limit=int(args.get("limit", 5)),
+            service_id=args["service_id"],
+            limit=_bounded_int(args, "limit", 5, 50),
         )
 
     async def get_git_commit_diff(args: dict[str, Any]) -> dict[str, Any]:
-        return await client.get_git_diff(commit_sha=str(args["commit_sha"]))
+        return await client.get_git_diff(commit_sha=args["commit_sha"])
 
     tools = [
         MCPToolSpec(
@@ -67,7 +87,7 @@ def build_observe_app(arena: ArenaClient | None = None, bearer_token: str | None
         ),
         MCPToolSpec(
             name="query_metrics",
-            description="Query time-series metrics (error_rate, p99_latency_ms, memory_mb, db_active_conns, qps).",
+            description="Query time-series metrics (error_rate, p99_latency_ms, memory_mb, db_active_conns, qps, cpu_percent).",
             input_schema={
                 "type": "object",
                 "properties": {
@@ -86,7 +106,7 @@ def build_observe_app(arena: ArenaClient | None = None, bearer_token: str | None
                 "type": "object",
                 "properties": {
                     "service_id": {"type": "string"},
-                    "level": {"type": "string", "enum": ["ERROR", "WARN", "ALL"], "default": "ERROR"},
+                    "level": {"type": "string", "default": "ERROR"},
                     "limit": {"type": "integer", "default": 30},
                 },
                 "required": ["service_id"],
@@ -120,9 +140,11 @@ def build_observe_app(arena: ArenaClient | None = None, bearer_token: str | None
 
     return create_mcp_app(
         server_name="nightwatch-observe-mcp",
-        server_version="1.0.0",
+        server_version="1.1.0",
         tools=tools,
         bearer_token=token,
+        telemetry_url=telemetry_url,
+        lifespan=resources,
     )
 
 

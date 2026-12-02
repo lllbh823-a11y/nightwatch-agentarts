@@ -12,6 +12,7 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.pytest-tmp-*/
 
 # Node / Frontend
 node_modules/
@@ -24,9 +25,11 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+.agents/
 
 # Build artifacts / temp zips / runtime generated postmortems
 *.zip
 *.log
+.tunnel_logs/
 knowledge-base/generated/*.md
 

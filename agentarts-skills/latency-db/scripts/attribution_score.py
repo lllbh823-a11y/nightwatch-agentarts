@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic cascading-latency root-cause attribution scorer for latency-db skill.
-
-Zero third-party dependencies (Python 3.12 stdlib only).
-Prevents blaming upstream gateway/aggregator services when downstream service/DB stalls.
-"""
+"""Score cascading latency and attribute downstream bottlenecks."""
 
 from __future__ import annotations
 
@@ -11,125 +7,154 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from math import isfinite
+from pathlib import Path
 from typing import Any
+
+_INFRA = {"mysql-db", "redis-cache"}
+
+
+def _measurement(item: dict[str, Any], name: str, maximum: float = float("inf")) -> float:
+    value = item.get(name, 0)
+    try:
+        number = float(value) if type(value) is not bool else float("nan")
+    except (TypeError, ValueError, OverflowError):
+        number = float("nan")
+    if not isfinite(number) or not 0 <= number <= maximum:
+        raise ValueError(f"Invalid {name}.")
+    return number
+
+
+def _components(graph: dict[str, set[str]]) -> dict[str, str]:
+    """Find strongly connected components without using Python's recursion stack."""
+    reverse = {node: set() for node in graph}
+    for node, targets in graph.items():
+        for target in targets:
+            reverse[target].add(node)
+    visited, order = set(), []
+    for node in graph:
+        if node in visited:
+            continue
+        visited.add(node)
+        stack = [(node, iter(graph[node]))]
+        while stack:
+            current, targets = stack[-1]
+            target = next(targets, None)
+            if target is None:
+                order.append(current)
+                stack.pop()
+            elif target not in visited:
+                visited.add(target)
+                stack.append((target, iter(graph[target])))
+
+    groups = {}
+    for node in reversed(order):
+        if node in groups:
+            continue
+        groups[node] = node
+        pending = [node]
+        while pending:
+            for source in reverse[pending.pop()]:
+                if source not in groups:
+                    groups[source] = node
+                    pending.append(source)
+    return groups
 
 
 def score_root_cause(topology: dict[str, Any]) -> dict[str, Any]:
-    nodes = topology.get("nodes") or []
-    edges = topology.get("edges") or []
+    if not isinstance(topology, dict):
+        raise ValueError("Input must be a JSON object.")
+    nodes, edges = topology.get("nodes", []), topology.get("edges", [])
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        raise ValueError("nodes and edges must be arrays.")
 
-    node_map: dict[str, dict[str, Any]] = {str(n["service_id"]): n for n in nodes}
-    outgoing: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    incoming_count: dict[str, int] = defaultdict(int)
+    node_map = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise ValueError("Each node must be a JSON object.")
+        p99 = _measurement(node, "p99_latency_ms")
+        error_rate = _measurement(node, "error_rate", 1.0)
+        service_id = node.get("service_id")
+        if isinstance(service_id, str) and service_id.strip():
+            node_map[service_id] = (p99, error_rate, node.get("status", "healthy"),
+                                    bool(node.get("is_infra")) or service_id in _INFRA)
 
+    observed_nodes = bool(node_map)
+    explicit_nodes = set(node_map)
+    outgoing = defaultdict(list)
     for edge in edges:
-        src = str(edge.get("source", ""))
-        dst = str(edge.get("target", ""))
-        outgoing[src].append(edge)
-        incoming_count[dst] += 1
+        if not isinstance(edge, dict):
+            raise ValueError("Each edge must be a JSON object.")
+        p99 = _measurement(edge, "p99_latency_ms")
+        error_rate = _measurement(edge, "error_rate", 1.0)
+        source, target = edge.get("source"), edge.get("target")
+        if not isinstance(source, str) or not isinstance(target, str) or not source or not target or source == target:
+            continue
+        outgoing[source].append((target, p99))
+        if target in _INFRA and target not in explicit_nodes:
+            old_p99, old_error, _, _ = node_map.get(target, (0.0, 0.0, "healthy", True))
+            peak_p99 = max(old_p99, p99)
+            node_map[target] = (peak_p99, max(old_error, error_rate),
+                                "critical" if peak_p99 >= 1000 else "healthy", True)
 
-    # Also track database/infra targets referenced only in edges.
-    for edge in edges:
-        dst = str(edge.get("target", ""))
-        if dst and dst not in node_map:
-            node_map[dst] = {
-                "service_id": dst,
-                "display_name": dst,
-                "status": "critical" if float(edge.get("p99_latency_ms", 0)) >= 1000 else "healthy",
-                "error_rate": float(edge.get("error_rate", 0.0)),
-                "p99_latency_ms": float(edge.get("p99_latency_ms", 0.0)),
-                "is_infra": dst in {"mysql-db", "redis-cache"},
-            }
+    graph = {node: {target for target, _ in outgoing[node] if target in node_map} for node in node_map}
+    groups = _components(graph)
+    ranked = []
+    for service_id, (p99, error_rate, status, is_infra) in node_map.items():
+        svc_child_p99 = 0.0
+        infra_child_p99 = 0.0
+        for target, latency in outgoing[service_id]:
+            target_node = node_map.get(target)
+            if target_node and target_node[3]:
+                infra_child_p99 = max(infra_child_p99, latency)
+            elif groups.get(target) != groups[service_id]:
+                svc_child_p99 = max(svc_child_p99, latency)
 
-    ranked: list[dict[str, Any]] = []
-    for svc_id, node in node_map.items():
-        p99 = float(node.get("p99_latency_ms", 0.0))
-        err = float(node.get("error_rate", 0.0))
-        status = str(node.get("status", "healthy"))
-        out_edges = outgoing.get(svc_id, [])
-
-        # Separate service-to-service downstream latency from infra (DB/Redis) edge latency.
-        svc_child_p99 = max(
-            (
-                float(e.get("p99_latency_ms", 0.0))
-                for e in out_edges
-                if str(e.get("target", "")) not in {"mysql-db", "redis-cache"}
-            ),
-            default=0.0,
-        )
-        infra_child_p99 = max(
-            (
-                float(e.get("p99_latency_ms", 0.0))
-                for e in out_edges
-                if str(e.get("target", "")) in {"mysql-db", "redis-cache"}
-            ),
-            default=0.0,
-        )
-
-        # Self latency attributed to this service (including its direct DB stall).
-        self_latency_ms = max(0.0, p99 - svc_child_p99)
-        self_share = (self_latency_ms / p99) if p99 > 1.0 else 0.0
-
+        self_latency = max(0.0, p99 - svc_child_p99)
+        self_share = self_latency / p99 if p99 > 1.0 else 0.0
         status_bonus = 25.0 if status == "critical" else (10.0 if status == "degraded" else 0.0)
-        latency_score = min(40.0, (self_latency_ms / 1000.0) * 10.0)
-        error_score = min(35.0, err * 80.0)
-        infra_penalty_or_boost = 12.0 if infra_child_p99 >= 1000.0 else 0.0
-        # Penalize pure infra nodes slightly when ranking remediable microservice owners,
-        # while still reporting them as contributing bottleneck.
-        is_infra = bool(node.get("is_infra")) or svc_id in {"mysql-db", "redis-cache"}
+        latency_score = min(40.0, self_latency / 100.0)
+        error_score = min(35.0, error_rate * 80.0)
+        infra_boost = 12.0 if infra_child_p99 >= 1000.0 else 0.0
         owner_adjustment = -15.0 if is_infra else 0.0
+        total_score = max(0.0, round(
+            latency_score * (0.4 + 0.6 * self_share) + error_score + status_bonus + infra_boost + owner_adjustment, 2,
+        ))
+        ranked.append({
+            "service_id": service_id, "is_infra": is_infra, "status": status,
+            "p99_latency_ms": round(p99, 2), "self_latency_ms": round(self_latency, 2),
+            "self_latency_share": round(self_share, 3), "error_rate": round(error_rate, 4),
+            "attribution_score": total_score,
+        })
 
-        total_score = max(
-            0.0,
-            round(
-                (latency_score * (0.4 + 0.6 * self_share))
-                + error_score
-                + status_bonus
-                + infra_penalty_or_boost
-                + owner_adjustment,
-                2,
-            ),
-        )
-
-        ranked.append(
-            {
-                "service_id": svc_id,
-                "is_infra": is_infra,
-                "status": status,
-                "p99_latency_ms": round(p99, 2),
-                "self_latency_ms": round(self_latency_ms, 2),
-                "self_latency_share": round(self_share, 3),
-                "error_rate": round(err, 4),
-                "attribution_score": total_score,
-            }
-        )
-
-    ranked.sort(key=lambda item: item["attribution_score"], reverse=True)
-    remediable = [item for item in ranked if not item["is_infra"]]
-    top_service = remediable[0]["service_id"] if remediable else (ranked[0]["service_id"] if ranked else "unknown")
-    infra_bottlenecks = [
-        item["service_id"] for item in ranked if item["is_infra"] and item["p99_latency_ms"] >= 1000.0
-    ]
-
+    ranked.sort(key=lambda item: (-item["attribution_score"], -item["self_latency_ms"], item["service_id"]))
+    candidates = [item for item in ranked if item["attribution_score"] >= 5.0]
+    selected = next((item for item in candidates if not item["is_infra"]), candidates[0] if candidates else None)
+    top_service = selected["service_id"] if observed_nodes and selected else None
+    infra_bottlenecks = [item["service_id"] for item in ranked if item["is_infra"] and item["p99_latency_ms"] >= 1000.0]
+    if top_service is None:
+        action = "no_action_required"
+    elif "mysql-db" in infra_bottlenecks or top_service == "payment-service":
+        action = "kill_blocking_queries_and_tune_pool"
+    else:
+        action = "enable_degrade_cache"
     return {
-        "top_root_cause_service": top_service,
-        "infra_bottlenecks": infra_bottlenecks,
-        "recommended_action": "kill_blocking_queries_and_tune_pool"
-        if ("mysql-db" in infra_bottlenecks or top_service == "payment-service")
-        else "enable_degrade_cache",
-        "ranked_services": ranked,
+        "top_root_cause_service": top_service, "infra_bottlenecks": infra_bottlenecks,
+        "recommended_action": action, "ranked_services": ranked,
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compute cascading latency root-cause attribution scores.")
-    parser.add_argument("--input", "-i", help="Path to topology JSON file (defaults to stdin)")
+    parser.add_argument("--input", "-i", type=Path, help="Path to topology JSON file (defaults to stdin)")
     args = parser.parse_args()
-
-    raw = open(args.input, encoding="utf-8").read() if args.input else sys.stdin.read()
-    topology = json.loads(raw)
-    result = score_root_cause(topology)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    try:
+        raw = args.input.read_text(encoding="utf-8-sig") if args.input else sys.stdin.read()
+        result = score_root_cause(json.loads(raw))
+        print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    except (OSError, ValueError, RecursionError) as error:
+        print(json.dumps({"error": "INVALID_INPUT", "message": str(error)}, ensure_ascii=False))
+        return 1
     return 0
 
 

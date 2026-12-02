@@ -1,5 +1,7 @@
 FROM python:3.12-slim
 
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/mcp-servers:/app/bff-gateway
 WORKDIR /app
 COPY mcp-servers/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
@@ -7,6 +9,13 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 COPY mcp-servers /app/mcp-servers
 COPY agentarts-skills /app/agentarts-skills
 COPY bff-gateway /app/bff-gateway
+COPY scripts/eval_runner.py scripts/eval_ablation.py /app/scripts/
+COPY eval-benchmark /app/eval-benchmark
+COPY knowledge-base/runbooks /app/knowledge-base/runbooks
+RUN groupadd --system nightwatch \
+    && useradd --system --gid nightwatch --no-create-home nightwatch \
+    && install -d -o nightwatch -g nightwatch /app/data /app/knowledge-base/generated
 
-ENV PYTHONPATH=/app/mcp-servers
+USER nightwatch
 EXPOSE 8201 8202 8000
+CMD ["uvicorn", "app:app", "--app-dir", "/app/bff-gateway", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-graceful-shutdown", "5"]

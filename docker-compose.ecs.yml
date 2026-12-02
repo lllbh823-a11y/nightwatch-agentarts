@@ -1,41 +1,100 @@
+# Run one worker per service to preserve approval and incident event state.
+x-backend: &backend
+  image: nightwatch-backend:local
+  pull_policy: never
+  init: true
+  env_file: .env
+  extra_hosts:
+    - host.docker.internal:host-gateway
+  cpus: 1.0
+  mem_limit: 512m
+  restart: unless-stopped
+
+x-arena-env: &arena-env
+  # For HTTP mode, set ECS_ARENA_BASE_URL to a reachable arena host or service name.
+  ARENA_BASE_URL: ${ECS_ARENA_BASE_URL:-http://host.docker.internal:8100/api/v1/arena}
+
+x-mcp-env: &mcp-env
+  <<: *arena-env
+  MOCK_ARENA_BRIDGE_URL: http://bff-gateway:8000/api/v1/arena
+  BFF_INTERNAL_URL: http://bff-gateway:8000
+  BFF_TELEMETRY_URL: http://bff-gateway:8000/api/v1/warroom/internal/telemetry
+
+x-health: &health
+  interval: 15s
+  timeout: 5s
+  retries: 3
+  start_period: 10s
+
 services:
   bff-gateway:
+    <<: *backend
+    pull_policy: build
     build:
       context: .
       dockerfile: Dockerfile.backend
-    command: uvicorn app:app --app-dir /app/bff-gateway --host 0.0.0.0 --port 8000
-    env_file:
-      - .env
+    command: uvicorn app:app --app-dir /app/bff-gateway --host 0.0.0.0 --port 8000 --workers 1 --timeout-graceful-shutdown 5
+    environment:
+      <<: *arena-env
+      MOCK_ARENA_BRIDGE_URL: ""
+      BFF_STATE_DB_PATH: /app/data/nightwatch_state.db
     ports:
       - "8000:8000"
     volumes:
-      - ./knowledge-base/generated:/app/knowledge-base/generated
-    restart: unless-stopped
+      - nightwatch-data:/app/data
+      - nightwatch-postmortems:/app/knowledge-base/generated
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8000/health', timeout=3)"]
 
   observe-mcp:
-    build:
-      context: .
-      dockerfile: Dockerfile.backend
-    command: uvicorn observe_mcp:app --app-dir /app/mcp-servers --host 0.0.0.0 --port 8201
-    env_file:
-      - .env
+    <<: *backend
+    command: uvicorn observe_mcp:app --app-dir /app/mcp-servers --host 0.0.0.0 --port 8201 --workers 1 --timeout-graceful-shutdown 5
+    environment: *mcp-env
     ports:
       - "8201:8201"
-    restart: unless-stopped
+    depends_on:
+      bff-gateway:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8201/health', timeout=3)"]
 
   action-mcp:
-    build:
-      context: .
-      dockerfile: Dockerfile.backend
-    command: uvicorn action_mcp:app --app-dir /app/mcp-servers --host 0.0.0.0 --port 8202
-    env_file:
-      - .env
-    environment:
-      - BFF_INTERNAL_URL=http://bff-gateway:8000
+    <<: *backend
+    command: uvicorn action_mcp:app --app-dir /app/mcp-servers --host 0.0.0.0 --port 8202 --workers 1 --timeout-graceful-shutdown 5
+    environment: *mcp-env
     ports:
       - "8202:8202"
     volumes:
-      - ./knowledge-base/generated:/app/knowledge-base/generated
+      - nightwatch-postmortems:/app/knowledge-base/generated
     depends_on:
-      - bff-gateway
+      bff-gateway:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8202/health', timeout=3)"]
+
+  web-warroom:
+    profiles: ["full"]
+    build:
+      context: ./web-warroom
+      args:
+        VITE_WARROOM_API_TOKEN: ${VITE_WARROOM_API_TOKEN:-}
+    init: true
+    cpus: 0.5
+    mem_limit: 128m
     restart: unless-stopped
+    ports:
+      - "${WARROOM_WEB_PORT:-8080}:80"
+    depends_on:
+      bff-gateway:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      # The existing Nginx image uses BusyBox wget. -Y off bypasses proxies.
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+
+volumes:
+  nightwatch-data:
+  nightwatch-postmortems:
