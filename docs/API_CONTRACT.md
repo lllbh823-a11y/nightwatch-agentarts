@@ -308,11 +308,15 @@ Base URL：`http://<bff-host>:8000/api/v1/warroom`
       "rollback_plan": "如回滚异常可恢复至 v2.5.1",
       "params": { "target_version": "v2.5.0" },
       "status": "PENDING",
-      "created_at": "2026-12-05T14:20:35Z"
+      "created_at": "2026-12-05T14:20:35Z",
+      "expires_at": "2026-12-05T14:35:35Z"
     }
-  ]
+  ],
+  "security_audits": [{ "incident_id": "inc-001", "rule_id": "SEC-001", "ts": "2026-12-05T14:20:35Z" }]
 }
 ```
+
+快照仅包含未到期的待审批项。`APPROVAL_PENDING_TTL_SEC` 默认为 900 秒，最小为 1 秒。安全审计保留最近 200 条，时间字段 `ts` 采用 UTC ISO 8601。
 
 ### 3.2 启动自治排障（SSE 流式推送）
 `POST /incidents/analyze`
@@ -321,15 +325,18 @@ Base URL：`http://<bff-host>:8000/api/v1/warroom`
 {
   "incident_id": "inc-001",
   "alert_id": "ALT-20261205-001",
-  "mode": "agentarts"  // "agentarts" (真实调用华为云) | "mock" (离线演示兜底)
+  "mode": "agentarts"  // "agentarts" | "demo" | "mock"
 }
 ```
-Response Header：`Content-Type: text/event-stream`
+响应头为 `Content-Type: text/event-stream`、`Cache-Control: no-cache, no-transform` 和 `X-Accel-Buffering: no`。每个事故的事件 ID 从 1 开始递增。AgentArts 直播流空闲时约每 15 秒发送 `: keepalive\n\n` 保活注释。
+
+`incident_id` 允许 1–64 个字母、数字、下划线或连字符，重复 ID 返回 409。`agentarts` 调用华为云，`demo` 和 `mock` 使用本地演练管线。AgentArts 降级时，阶段事件的 `engine_mode` 和事故列表的 `mode` 均为 `demo_fallback`。
 
 **SSE 事件类型清单（前端按 `event` 字段驱动三栏动画与轨迹渲染）**：
 ```text
+id: 1
 event: agent_stage
-data: {"stage":"triage"|"rca"|"remediation"|"postmortem", "agent_name":"RCA Detective Agent", "status":"running"|"done", "ts":"..."}
+data: {"stage":"triage"|"rca"|"remediation"|"postmortem", "agent_name":"RCA Detective Agent", "status":"running"|"done", "engine_mode":"agentarts"|"demo_fallback"|"demo", "ts":"..."}
 
 event: skill_loaded
 data: {"skill_name":"bad-release-rollback", "reason":"告警归类为发布后突发 502 错误", "ts":"..."}
@@ -369,6 +376,40 @@ data: {"incident_id":"inc-001", "mttr_sec":48, "root_cause_service":"order-servi
 // Response (若 approve，BFF 自动签发一次性 approval_token 并回调 AgentArts 完成执行与验收，前端继续通过 SSE 接收后续事件)
 { "ok": true, "approval_id": "apr-20261205-01", "status": "APPROVED" }
 ```
+
+审批单不存在时返回 404，已处理时返回 409，待审批单过期时返回 410 和 `{"detail":"Approval ticket has expired."}`。`operator` 和 `comment` 分别最多 64 和 500 个字符。
+
+### 3.4 作战室查询接口与审批响应扩展
+
+以下接口均使用 `/api/v1/warroom` 前缀。
+
+| 接口 | 查询参数 | 响应 |
+| :--- | :--- | :--- |
+| `GET /metrics` | 必填 `service_id`、`metric`，可选 `window_minutes`（默认 15，范围 1–1440） | 与 §1.3 一致的指标时序，包含 `service_id`、`metric`、`unit`、`threshold` 和 `points` |
+| `GET /postmortems` | `limit`（默认 20，范围 1–100） | `{"postmortems": [...]}`，每项含 `doc_id`、`title`、`domain`、`service_scope`、`updated_at`、`filename`、`snippet`、`markdown_content` |
+| `GET /kb/search` | `q`（默认空串）、`domain`、`service_id`、`top_k`（默认 3，范围 1–10）、`prefer_postmortem`（默认 `false`） | `{"query": "...", "stats": {...}, "hits": [...]}`。统计含 `total_docs`、`runbooks`、`postmortems`，命中项含 `doc_id`、`title`、`domain`、`source`、`service_scope`、`score`、`snippet` |
+| `GET /incidents` | `limit`（默认 20，范围 1–100） | `{"incidents": [...]}`，最新登记的事件在前，每项含 `incident_id`、`mode`、`status`、`domain`、`root_cause_service`、`started_at`、`resolved_at`、`mttr_sec`、`event_count`。尚未确定的字段为 `null` |
+| `GET /incidents/{incident_id}/events` | `follow=false\|true`（默认 `false`）、`after_seq`（默认 0）、`Last-Event-ID` 请求头 | 按序回放 ID 大于游标的 SSE 事件。两种游标同时提供时取较大值。推理片段可在回放中合并。`follow=true` 在回放后持续推送至终态，空闲时发送保活注释。响应头与 §3.2 一致，未知事故返回 404 |
+| `POST /chaos/inject` | JSON `{"scenario_id":"S1_BAD_RELEASE_502"}` | 注入指定场景，响应与 §1.6 一致 |
+| `POST /chaos/reset` | 无 | 重置 Arena，取消进行中的事故流程并使审批票据失效 |
+
+`POST /approvals/{approval_id}/decision` 在批准、执行及健康验收均成功后附带以下字段。拒绝及失败响应仍保留原有基础字段。
+
+| 字段 | 含义 |
+| :--- | :--- |
+| `execution` | 执行动作结果，包含 `executed`、`execution_id`、`service_id`、`action_type`、`result_message` |
+| `health_after` | 执行后的服务健康验收结果，与 §1.7 的健康探针一致 |
+| `postmortem_md` | 持久化后的复盘 Markdown 正文 |
+| `postmortem_path` | 服务端复盘文件路径 |
+| `incident_resolved` | 同名 SSE 事件的载荷，包含 §3.2 字段及 `postmortem_path` |
+
+`POST /approvals/verify` 为内部接口，JSON 必须包含 `approval_id`、`approval_token`、`service_id`、`action_type` 和 `params`。`params` 必须为对象，无参数时传 `{}`。参数或操作范围不匹配时返回 `valid: false` 和 `rule_id: "SEC-006"`。过期票据返回 410。
+
+配置 `INTERNAL_TELEMETRY_TOKEN` 时，`POST /approvals`、`POST /approvals/verify`、`POST /internal/telemetry` 和 BFF 挂载的 `/api/v1/arena/*` 路由均需要匹配的 `X-Internal-Token`。缺失或不匹配时返回 401。生产环境和显式禁用开发免鉴权的环境启动时要求有效的内部令牌。
+
+配置 `WARROOM_API_TOKEN` 时，`POST /incidents/analyze`、`POST /approvals/{approval_id}/decision`、`POST /chaos/inject` 和 `POST /chaos/reset` 需要 `Authorization: Bearer <token>` 或 `X-Warroom-Token`。这些接口按客户端 IP 限流，`BFF_RATE_LIMIT_RPM` 默认每分钟 120 次，设置为 0 时关闭，超限返回 429。
+
+`BFF_STATE_DB_PATH` 指向文件时，审批票据、事故、SSE 回放和安全审计使用 SQLite WAL 跨重启保存。省略路径或设置为 `:memory:` 时使用进程内数据库。
 
 ---
 

@@ -8,7 +8,15 @@
 
 1. 登录华为云控制台 → 进入 **智果（AgentArts）智能体平台** → 新建工作空间（建议命名：`nightwatch-ict`）。
 2. 在 **模型管理 / MaaS** 中确认已开通并领取大赛代金券额度（推荐主推理模型选 **DeepSeek-V3 / DeepSeek-R1** 或 **盘古大模型**；向量化与精排选 **`pangu_embedding`** + **`pangu_rerank`**）。
-3. 确认华为云 ECS（2C4G Linux，带公网 IP）已启动并开放安全组入方向端口：`8000`（BFF 网关）、`8100`（混沌靶场）、`8201`（Observe-MCP）、`8202`（Action-MCP）。
+3. 确认后端服务已就绪（二选一）：
+   - **路线 A（推荐，华为云 ECS 上线）**：在 2C4G Ubuntu 22.04 ECS 根目录运行 `bash scripts/deploy_ecs.sh`，安全组放行 TCP `8000`（BFF）、`8100`（混沌靶场）、`8201`（Observe-MCP）、`8202`（Action-MCP）。
+   - **路线 B（0 元本地临时穿透兜底）**：在本地开两个终端，终端 1 运行 `.\scripts\start_local_stack.ps1`（拉起 BFF + 双 MCP 并自动共享靶场状态），终端 2 运行 `.\scripts\start_tunnel.ps1` 获取临时公网 HTTPS 地址贴入 AgentArts。
+4. 本地全链路自检覆盖双 MCP 握手、隧道路由、跨服务状态同步和 S1–S6。HTTP 模式启动真实靶场和 4 个后端进程，并检查临时 SQLite 数据库。
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/verify_e2e.py --spawn --arena-mode mock
+   .\.venv\Scripts\python.exe scripts/verify_e2e.py --spawn --arena-mode http
+   ```
+   BFF 可通过 `BFF_STATE_DB_PATH` 将审批、事件和安全审计写入 SQLite。ECS Compose 已将数据库放在持久卷中。完整的 Python 和前端测试命令见[仓库 README](../README.md#2-运行全部自动化测试)。
 
 ---
 
@@ -68,7 +76,7 @@
 - **Embedding 模型**：`pangu_embedding`
 - **Rerank 重排模型**：开启 `pangu_rerank`
 - **切分策略**：按 Markdown 二级标题（`##`）结构化分段，单块上限 `800 tokens`，重叠 `80 tokens`（保留文档顶部 YAML 元信息头，这就是答辩时要重点讲的“结构化分块 + 故障域元数据检索”创新点）。
-- **导入语料**：上传队友 C 整理的 `knowledge-base/runbooks/KB-001.md` ~ `KB-030.md`。
+- **导入语料**：上传 `knowledge-base/runbooks/KB-001.md` 至 `KB-030.md`，共 30 篇 Runbook。
 
 ---
 
@@ -155,12 +163,37 @@
 2. 调用 save_postmortem_draft 将复盘文档持久化，以便同步回流至 nightwatch-ops-runbooks 知识库，实现系统持续进化。
 ```
 
+### 5.6 发布应用并回填 BFF 网关（打通前端实时展示）
+在 AgentArts 点击 **发布 → API 服务**，将获得的调用地址与密钥填入 `.env`：
+```env
+AGENTARTS_API_URL=https://<agentarts-endpoint>
+AGENTARTS_API_KEY=<your-api-key>
+AGENTARTS_AUTH_HEADER=Authorization
+AGENTARTS_AUTH_PREFIX=Bearer
+AGENTARTS_PAYLOAD_STYLE=agentarts
+AGENTARTS_MODEL=agentarts
+AGENTARTS_TRUST_ENV=false
+AGENTARTS_STREAM=true
+```
+`AGENTARTS_PAYLOAD_STYLE` 按发布接口选择 `agentarts`、`openai` 或 `dify`。OpenAI 兼容接口可通过 `AGENTARTS_MODEL` 指定模型。默认直连 AgentArts，确实需要使用环境中的代理或证书配置时将 `AGENTARTS_TRUST_ENV` 设为 `true`。
+
+在仓库根目录运行连通性检查。脚本读取 `.env`，输出 HTTP 状态、耗时和响应预览。
+
+```powershell
+.\.venv\Scripts\python.exe scripts/test_agentarts_api.py
+```
+
+重启 `bff-gateway` 后，前端触发 `mode="agentarts"` 时：
+1. AgentArts 远端调用 `Observe-MCP` / `Action-MCP` 的每一步都会经 `/api/v1/warroom/internal/telemetry` 实时回推到前端 SSE 轨迹面板；
+2. 人工在前端点击“批准执行”后，BFF 自动签发一次性 `approval_token` 并调用 AgentArts 续跑执行自愈与复盘（若远端超时则自动安全兜底执行，保证演示零黑屏）。
+
 ---
 
 ## 第 6 步：运行 AgentArts 自动化评估（初赛/国赛拉分王炸）
 
 进入 AgentArts **效果评估 → 评测集管理**：
 1. 导入队友 C 整理的 `eval-benchmark/dataset_v1.csv`（40 条，覆盖正向/边界/对抗/安全四类）。
+   本地可运行 `python eval-benchmark/validate_dataset.py` 和 `python scripts/eval_runner.py --mode deterministic --dataset eval-benchmark/dataset_v1.csv` 校验评测集及确定性基线。
 2. 新建评估任务，勾选官方内置评估器组合：
    - **正确性评估器**（评估根因定位与自愈方案准确性）
    - **幻觉检测评估器**（验证是否严格忠实于 MCP 返回证据与 RAG 知识库）

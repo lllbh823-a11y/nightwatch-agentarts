@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "nightwatch-observe-mcp": {
+      "url": "http://<ECS_PUBLIC_IP>:8201/mcp",
+      "type": "streamableHttp",
+      "headers": {
+        "Authorization": "Bearer <MCP_OBSERVE_TOKEN>"
+      }
+    },
+    "nightwatch-action-mcp": {
+      "url": "http://<ECS_PUBLIC_IP>:8202/mcp",
+      "type": "streamableHttp",
+      "headers": {
+        "Authorization": "Bearer <MCP_ACTION_TOKEN>"
+      }
+    }
+  }
+}
