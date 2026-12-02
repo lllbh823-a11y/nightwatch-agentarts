@@ -1,0 +1,63 @@
+import { useId, useLayoutEffect, useRef } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import { X } from 'lucide-react'
+import { gsap, useFlipThumb, useMotion } from '../motion.ts'
+
+export function Segments<T extends string>({ options, value, onChange, label, disabled, className = '' }: {
+  options: { id: T; title: string }[]; value: T; onChange: (value: T) => void; label: string; disabled?: boolean; className?: string
+}) {
+  const group = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const select = useFlipThumb(group, value, onChange)
+  const column = options.findIndex((option) => option.id === value) + 1
+  return <div ref={group} className={'segments ' + className} role="group" aria-label={label} style={{ gridTemplateColumns: 'repeat(' + options.length + ', minmax(0, 1fr))' }}>
+    {options.map((option, index) => <button key={option.id} style={{ gridColumn: index + 1 }} type="button" disabled={disabled}
+      aria-pressed={value === option.id} onClick={() => select(option.id)}>{option.title}</button>)}
+    <span className="segment-thumb" data-flip-id={id} aria-hidden="true" style={{ gridColumn: column + ' / ' + (column + 1) }} />
+  </div>
+}
+
+export function useDialog(dialog: RefObject<HTMLDialogElement | null>, initial: RefObject<HTMLElement | null>, fallback = '#command-trigger') {
+  useLayoutEffect(() => {
+    const element = dialog.current
+    const trigger = document.activeElement
+    element?.showModal()
+    initial.current?.focus({ preventScroll: true })
+    return () => {
+      if (element?.open) element.close()
+      queueMicrotask(() => {
+        if (document.querySelector('dialog[open]')) return
+        if (trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected && !trigger.matches(':disabled') && trigger.getClientRects().length) {
+          trigger.focus({ preventScroll: true })
+        } else {
+          document.querySelector<HTMLElement>(fallback)?.focus({ preventScroll: true })
+        }
+      })
+    }
+  }, [dialog, initial, fallback])
+  useMotion(dialog, (element) => { gsap.from(element, { y: 4, opacity: 0, duration: .16, ease: 'power3.out' }) }, [])
+}
+
+export function Dialog({ title, close, children, footer, className = '', fallback, initial }: {
+  title: string; close: () => void; children: ReactNode; footer?: ReactNode; className?: string; fallback?: string; initial?: RefObject<HTMLElement | null>
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  const composing = useRef(false)
+  useDialog(dialog, initial ?? closeButton, fallback)
+  useLayoutEffect(() => {
+    if (dialog.current?.open && !dialog.current.contains(document.activeElement)) closeButton.current?.focus({ preventScroll: true })
+  }, [title])
+  return <dialog ref={dialog} aria-labelledby={id} className={'dialog ' + className}
+    onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
+    onKeyDown={(event) => { if (event.key === 'Escape' && (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current)) event.preventDefault() }}
+    onCancel={(event) => { event.preventDefault(); if (!composing.current) close() }}
+    onClick={(event) => { if (event.target === event.currentTarget) close() }}>
+    <div className="dialog-shell">
+      <header className="drawer-header"><h2 id={id}>{title}</h2><button ref={closeButton} className="icon-button" onClick={close} aria-label={'关闭' + title}><X size={18} /></button></header>
+      <div className="dialog-body">{children}</div>
+      {footer && <footer className="dialog-footer">{footer}</footer>}
+    </div>
+  </dialog>
+}

@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>NightWatch 守夜人 · Linear Obsidian Craft</title>
+<style>
+  :root {
+    --canvas: #060708;
+    --s1: #0f1011;
+    --s2: #141516;
+    --s3: #18191a;
+    --border: #23252a;
+    --strong: #34343a;
+    --specular: inset 0 1px 0 rgba(255,255,255,.04);
+    --ink: #f7f8f8;
+    --body: #d0d6e0;
+    --muted: #8a8f98;
+    --dim: #62666d;
+    --accent: #5e6ad2;
+    --accent-hover: #7a85e8;
+    --green: #27a644;
+    --amber: #e59a38;
+    --red: #e5484d;
+    --sans: Inter, 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+    --mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+    background: var(--canvas);
+    color: var(--body);
+    font: 13px/1.5 var(--sans);
+    font-variant-numeric: tabular-nums;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; }
+  body::before, body::after, .canvas-light {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+    transition: opacity .45s ease;
+  }
+  .canvas-light { background: radial-gradient(ellipse 54% 460px at 50% 0, rgba(94,106,210,.07), transparent); }
+  body::before { opacity: 0; background: radial-gradient(ellipse 54% 460px at 50% 0, rgba(229,72,77,.08), transparent); }
+  body::after { opacity: 0; background: radial-gradient(ellipse 54% 460px at 50% 0, rgba(39,166,68,.07), transparent); }
+  body:is([data-condition="critical"],[data-condition="blocked"])::before, body[data-phase="resolved"]::after { opacity: 1; }
+  body:is([data-condition="critical"],[data-condition="blocked"],[data-phase="resolved"]) .canvas-light { opacity: 0; }
+  button, input { font: inherit; }
+  button { color: inherit; cursor: pointer; }
+  button:disabled { cursor: default; opacity: .5; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  h1, h2, h3, p { margin: 0; }
+  h1, h2, h3 { color: var(--ink); letter-spacing: -.025em; font-weight: 600; }
+  h1 { font-size: clamp(24px, 2.25vw, 32px); line-height: 1.18; }
+  h2 { font-size: 16px; }
+  h3 { font-size: 13px; }
+  svg { display: block; }
+  .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .mono, code, pre { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .tiny { font-size: 11px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .between { justify-content: space-between; }
+  .healthy, .resolved { --tone: var(--green); }
+  .warning, .degraded { --tone: var(--amber); }
+  .critical, .blocked { --tone: var(--red); }
+  .tone { color: var(--tone, var(--muted)); }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px; white-space: nowrap;
+    background: var(--s2); border: 1px solid var(--border); border-radius: 6px; line-height: 1.1; font-size: 11px;
+  }
+  .badge.tone { background: color-mix(in srgb, var(--tone, var(--s2)) 7%, var(--s2)); border-color: color-mix(in srgb, var(--tone, var(--s2)) 27%, var(--border)); }
+  .button {
+    display: inline-flex; justify-content: center; align-items: center; gap: 7px; min-height: 34px; padding: 6px 10px;
+    border-radius: 8px; background: var(--s2); border: 1px solid var(--border); white-space: nowrap;
+    color: var(--body); box-shadow: var(--specular); transition: background .18s, border-color .18s, color .18s;
+  }
+  .button:hover { background: var(--s3); border-color: var(--strong); color: var(--ink); }
+  .primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 600; }
+  .primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #060708; }
+  .quiet { background: transparent; border-color: transparent; box-shadow: none; }
+  .frame { width: min(100%, 1680px); margin-inline: auto; padding-inline: 24px; }
+  .topbar {
+    position: sticky; z-index: 15; top: 0; border-bottom: 1px solid var(--border);
+    background: rgba(9,10,11,.95); backdrop-filter: blur(12px);
+  }
+  .header-row { min-height: 56px; gap: 16px; }
+  .brand { gap: 10px; white-space: nowrap; font-weight: 600; font-size: 16px; color: var(--ink); letter-spacing: -.025em; }
+  .brand-mark { width: 23px; height: 25px; color: var(--accent); }
+  .brand-zh { font-size: 13px; color: var(--muted); margin-left: 4px; }
+  .live-status { border-radius: 99px; }
+  .clock { border-left: 1px solid var(--border); padding-left: 15px; white-space: nowrap; }
+  .clock strong { min-width: 7ch; font-size: 14px; color: var(--ink); font-weight: 500; }
+  .clock .icon { width: 13px; height: 13px; }
+  .header-actions { margin-left: auto; flex-shrink: 0; }
+  .segments {
+    position: relative; display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border);
+    border-radius: 99px; background: #0b0c0d; isolation: isolate; width: max-content; max-width: 100%;
+  }
+  .segments button {
+    position: relative; background: transparent; border: 0; border-radius: 99px; padding: 5px 10px; white-space: nowrap;
+    color: var(--muted); line-height: 1.3; font-size: 12px;
+  }
+  .segments button:hover, .segments [aria-pressed="true"] { color: var(--ink); }
+  .slider {
+    position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+    background: var(--s3); box-shadow: var(--specular); border: 1px solid var(--strong); pointer-events: none;
+  }
+  .choreography { border-bottom: 1px solid var(--border); background: #0b0c0d; }
+  .choreography .frame { min-height: 47px; gap: 16px; }
+  .choreography .segments { border: 0; padding: 0; gap: 4px; background: transparent; }
+  .choreography .segments button { padding: 6px 10px; }
+  .strip-label { white-space: nowrap; color: var(--muted); font-size: 11px; }
+  .overview { padding-block: 15px 12px; min-width: 0; }
+  .overview p { margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .incident-context { text-align: right; flex: none; border-left: 1px solid var(--border); padding-left: 14px; }
+  .incident-context strong { display: block; font-size: 13px; color: var(--ink); font-weight: 500; }
+  .incident-context span { color: var(--muted); }
+  .bento { display: grid; grid-template-columns: 276px minmax(0, 1fr) 348px; gap: 12px; align-items: start; }
+  .rail { display: grid; align-content: start; gap: 12px; min-width: 0; }
+  .panel {
+    position: relative; isolation: isolate; min-width: 0; background: var(--s1); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--specular);
+  }
+  .panel::after {
+    position: absolute; inset: 0; z-index: -1; pointer-events: none; content: ""; border-radius: inherit;
+    background: radial-gradient(180px circle at var(--mx, 50%) var(--my, 0%), rgba(255,255,255,.06), transparent);
+    opacity: 0; transition: opacity .22s;
+  }
+  @media (hover: hover) { .panel:hover::after { opacity: 1; } }
+  .panel-head { padding: 12px 14px; min-height: 48px; border-bottom: 1px solid var(--border); }
+  .panel-head h2 .icon { color: var(--muted); }
+  .panel-body { padding: 12px; }
+  .scenario-list { display: grid; gap: 6px; }
+  .scenario {
+    width: 100%; display: grid; grid-template-columns: 27px minmax(0, 1fr) auto; align-items: start; gap: 7px; text-align: left;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--s2); min-height: 61px; padding: 8px;
+    transition: background .18s, border-color .18s;
+  }
+  .scenario:hover, .scenario[aria-pressed="true"] { background: var(--s3); border-color: var(--strong); box-shadow: var(--specular); }
+  .scenario[aria-pressed="true"] .scenario-code { background: #2a2c31; border-color: #41434a; color: var(--ink); }
+  .scenario-code { display: grid; place-items: center; width: 26px; height: 25px; border: 1px solid var(--border); border-radius: 6px; font-size: 11px; color: var(--muted); }
+  .scenario-name { display: block; color: var(--ink); font-size: 12px; font-weight: 600; }
+  .scenario-desc { display: block; font-size: 11px; line-height: 1.4; color: var(--muted); margin-top: 3px; }
+  .risk-code { color: var(--muted); padding-top: 3px; font-size: 10px; }
+  .launch { width: 100%; min-height: 40px; margin-top: 10px; justify-content: space-between; padding-inline: 11px; }
+  .alert-list { display: grid; gap: 8px; }
+  .alert {
+    display: grid; grid-template-columns: auto 1fr; gap: 7px; align-items: start; width: 100%; text-align: left;
+    border: 1px solid var(--border); background: var(--s2); padding: 9px; border-radius: 8px;
+  }
+  .alert:hover { border-color: var(--strong); }
+  .alert strong, .alert small { display: block; overflow-wrap: anywhere; }
+  .alert strong { color: var(--body); font-size: 11px; font-weight: 500; }
+  .alert small { margin-top: 3px; color: var(--muted); font-size: 11px; }
+  .empty { padding: 11px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); }
+  .topology-scroll { overflow-x: auto; margin: 10px 10px 0; border: 1px solid var(--border); border-radius: 8px; background: #0b0c0d; }
+  .topology { width: 100%; min-width: 600px; height: auto; color: var(--muted); }
+  .zone-line { stroke: #24262b; stroke-dasharray: 2 6; }
+  .zone-label { fill: #8a8f98; font-size: 13px; }
+  .edge-base { fill: none; stroke: #454850; stroke-width: 1.4; }
+  .edge.degraded .edge-base { stroke: #805c34; }
+  .edge.critical .edge-base { stroke: #92464b; }
+  .edge text { font-size: 10px; fill: var(--tone, var(--muted)); }
+  .edge-backing { fill: #101113; stroke: var(--border); }
+  .edge:not(.healthy) .nightwatch-signal-dot { filter: drop-shadow(0 0 3px var(--tone)); }
+  .node { cursor: pointer; }
+  .node .tile { fill: var(--s2); stroke: var(--border); stroke-width: 1.25; }
+  .node:hover .tile, .node[aria-pressed="true"] .tile { fill: var(--s3); stroke: #565963; }
+  .node:focus-visible { outline: none; }
+  .node:focus-visible .tile { stroke: var(--accent); stroke-width: 2; }
+  .node.critical .tile { fill: #191315; stroke: #66373c; }
+  .node .specular { stroke: rgba(255,255,255,.06); }
+  .node-name { fill: var(--ink); font-size: 14px; font-weight: 600; }
+  .node-meta { fill: var(--muted); font-size: 11px; }
+  .node-metric { fill: var(--body); font-size: 18px; font-weight: 600; }
+  .node-state { fill: var(--tone); font-size: 10px; }
+  .node-dot { fill: var(--tone); }
+  .lock-edge { fill: none; stroke: var(--tone); stroke-opacity: .58; stroke-width: 1; }
+  .lock-cross { stroke: var(--tone); stroke-width: 1.3; fill: none; }
+  .lock-label { fill: var(--tone); font-size: 12px; font-weight: 600; }
+  .map-footer { padding: 9px 12px; gap: 6px 12px; flex-wrap: wrap; }
+  .legend { gap: 10px; flex-wrap: wrap; font-size: 11px; }
+  .legend .row { gap: 5px; }
+  .decision-panel { overflow: clip; }
+  .decision-panel[data-decision="approval"] { border-color: #47382b; }
+  .decision-panel[data-decision="blocked"] { border-color: #613238; }
+  .decision-panel[data-decision="resolved"] { border-color: #284332; }
+  .decision-head { padding: 8px 13px; border-bottom: 1px solid var(--border); }
+  .decision-icon { display: grid; place-items: center; width: 29px; height: 29px; flex: none; background: var(--s2); border: 1px solid var(--border); border-radius: 7px; }
+  .decision-inner { padding: 10px 13px; }
+  .decision-title { color: var(--ink); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .decision-copy { color: var(--muted); font-size: 12px; margin: 4px 0 9px; }
+  .decision-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px 12px; }
+  .decision-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+  .decision-actions { gap: 6px; flex-wrap: wrap; }
+  .decision-actions .primary { min-height: 37px; }
+  details summary { cursor: pointer; }
+  .detail-box { margin-top: 7px; color: var(--muted); font-size: 12px; }
+  .detail-box p { margin-top: 6px; }
+  pre {
+    white-space: pre-wrap; overflow-wrap: anywhere; color: var(--body); border: 1px solid var(--border);
+    padding: 8px; background: #0b0c0d; border-radius: 6px; font-size: 11px; margin: 7px 0 0;
+  }
+  .delta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 6px; }
+  .delta, .audit { border: 1px solid var(--border); border-radius: 7px; padding: 7px 8px; background: var(--s2); }
+  .delta strong { display: block; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+  .postmortem { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .postmortem section, .doc-copy section { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .postmortem section p, .doc-copy section p { margin-top: 4px; color: var(--muted); }
+  .audit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .audit small { display: block; color: var(--muted); margin-top: 4px; }
+  .telemetry-body { padding: 10px 12px 12px; }
+  .telemetry-head { flex-wrap: wrap; gap: 5px 12px; }
+  .telemetry-head h2 { white-space: nowrap; }
+  .telemetry-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .service-scroll { min-width: 0; max-width: calc(100% + 8px); overflow-x: auto; padding: 4px; margin: -4px -4px 0; }
+  .service-tabs { max-width: none; }
+  .service-tabs button { font-family: var(--mono); font-size: 11px; padding-inline: 8px; }
+  .metric-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .metric-tabs button, .trace-filters button {
+    background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--muted); padding: 4px 7px; font-size: 11px;
+  }
+  .metric-tabs button:hover, .metric-tabs [aria-pressed="true"], .trace-filters button:hover, .trace-filters [aria-pressed="true"] {
+    color: var(--ink); background: var(--s3); border-color: var(--strong);
+  }
+  .metric-tabs button { padding-inline: 5px; }
+  .reading { flex-wrap: wrap; gap: 3px 12px; margin-left: auto; }
+  .reading strong { color: var(--ink); font-size: 25px; line-height: 1.08; font-weight: 500; letter-spacing: -.07em; }
+  .reading small { text-align: right; }
+  .chart-well { position: relative; margin-top: 7px; background: #0b0c0d; border: 1px solid var(--border); border-radius: 8px; }
+  .chart { width: 100%; height: 166px; display: block; overflow: visible; touch-action: pan-y; }
+  .chart text { fill: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .chart-grid { stroke: var(--border); stroke-width: 1; }
+  .chart-sla { stroke: var(--amber); stroke-dasharray: 4 4; opacity: .55; }
+  .chart .sla-text { fill: var(--amber); }
+  .chart-line { stroke: var(--tone, #acb4c3); stroke-width: 2; fill: none; vector-effect: non-scaling-stroke; }
+  .chart-area { fill: url(#telemetry-area); }
+  .chart-cross { stroke: var(--muted); stroke-dasharray: 3 3; }
+  .chart-marker { fill: var(--s2); stroke: var(--tone, var(--body)); stroke-width: 2; }
+  .chart-tip {
+    position: absolute; z-index: 2; pointer-events: none; top: 8px; padding: 6px 8px; background: var(--s3);
+    border: 1px solid var(--strong); border-radius: 6px; box-shadow: var(--specular); font-size: 11px; white-space: nowrap;
+  }
+  .chart-tip strong { color: var(--ink); display: block; }
+  .stepper { list-style: none; padding: 11px 13px; margin: 0; }
+  .stage { position: relative; display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: start; min-height: 43px; }
+  .stage:last-child { min-height: 31px; }
+  .stage:not(:last-child)::after { content: ""; position: absolute; top: 26px; bottom: 0; left: 12px; width: 1px; background: var(--border); }
+  .stage[data-status="done"]::after { background: #30613a; }
+  .stage-mark { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--border); border-radius: 7px; background: var(--s2); }
+  .stage-mark .icon { width: 13px; height: 13px; }
+  .stage-name { font-weight: 600; color: var(--ink); }
+  .stage-status { margin-top: 3px; font-size: 11px; }
+  .trace-filters { display: flex; gap: 4px; border-bottom: 1px solid var(--border); padding: 6px 12px; }
+  .trace-feed { max-height: 600px; overflow: auto; overscroll-behavior: contain; scrollbar-color: #393b40 transparent; padding: 5px 12px 12px; }
+  .trace-entry { padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .trace-entry:last-child { border-bottom: 0; }
+  .event-meta { font-size: 10px; gap: 5px; }
+  .event-meta .badge { font-size: 9px; padding: 3px 5px; }
+  .event-title { margin-top: 4px; color: var(--ink); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+  .event-copy { margin-top: 3px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+  .event-raw { color: var(--muted); margin-top: 5px; font-size: 11px; }
+  .event-raw pre { max-height: 190px; overflow: auto; }
+  .sandbox, .rag { margin-top: 7px; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--s2); }
+  .sandbox h3 { font-size: 12px; margin-bottom: 5px; }
+  .bar-row { margin-top: 6px; font-size: 10px; }
+  .bar-row meter { display: block; width: 100%; height: 7px; margin-top: 3px; background: var(--border); border-radius: 8px; }
+  .bar-row meter::-webkit-meter-bar { background: var(--border); border: 0; border-radius: 8px; }
+  .bar-row meter::-webkit-meter-optimum-value { background: #747d8b; border-radius: 8px; }
+  .bar-row:first-of-type meter::-webkit-meter-optimum-value { background: var(--red); }
+  .bar-row meter::-moz-meter-bar { background: #747d8b; }
+  .bar-row:first-of-type meter::-moz-meter-bar { background: var(--red); }
+  .gauge { width: 88px; height: 58px; flex: none; }
+  .gauge text { fill: var(--ink); font: 12px var(--mono); }
+  .sandbox table { width: 100%; text-align: left; border-collapse: collapse; font-size: 10px; }
+  .sandbox :is(th, td) { border-bottom: 1px solid var(--border); padding: 4px; overflow-wrap: anywhere; }
+  .rag .button { min-height: 26px; padding: 3px 5px; font-size: 11px; }
+  .page-footer { padding-block: 14px 20px; color: var(--muted); font-size: 11px; gap: 8px; flex-wrap: wrap; }
+  #mode-context { margin-left: auto; }
+  dialog {
+    color: var(--body); background: var(--s1); border: 1px solid var(--strong); border-radius: 12px;
+    width: min(710px, calc(100% - 28px)); max-width: none; max-height: calc(100dvh - 36px); padding: 0; box-shadow: var(--specular);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.72); }
+  dialog.drawer { margin: 0 0 0 auto; width: min(490px, 100%); height: 100dvh; max-height: none; border-radius: 12px 0 0 12px; }
+  .dialog-head { position: sticky; top: 0; z-index: 1; background: var(--s1); border-bottom: 1px solid var(--border); padding: 13px 16px; }
+  .dialog-body { padding: 13px 16px 17px; }
+  .dialog-card { border: 1px solid var(--border); background: var(--s2); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+  .dialog-card p { color: var(--muted); margin-top: 4px; }
+  .architecture-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .dialog-body > h3 { margin: 12px 0 6px; }
+  .doc-list { margin-block: 12px; display: grid; gap: 5px; }
+  .doc-list .button { white-space: normal; text-align: left; justify-content: start; }
+  .doc-list [aria-pressed="true"] { border-color: var(--strong); background: var(--s3); color: var(--ink); }
+  .doc-copy { padding: 10px; background: var(--s2); border: 1px solid var(--border); border-radius: 8px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [hidden] { display: none !important; }
+  @media (max-width: 1270px) {
+    .bento { grid-template-columns: 228px minmax(0, 1fr) 298px; }
+    .frame { padding-inline: 16px; }
+  }
+  @media (max-width: 1120px) {
+    .bento { grid-template-columns: 230px minmax(0, 1fr); grid-template-areas: "left center" "right center"; grid-template-rows: auto 1fr; }
+    .left { grid-area: left; } .center { grid-area: center; } .right { grid-area: right; }
+    .trace-feed { max-height: 485px; }
+    .header-row { gap: 10px; }
+    .clock { padding-left: 10px; }
+  }
+  @media (max-width: 768px) {
+    .frame { padding-inline: 12px; }
+    .header-row { flex-wrap: wrap; gap: 6px 10px; padding-block: 7px; }
+    .header-actions { margin-left: 0; width: 100%; overflow-x: auto; padding: 3px; margin-inline: -3px; }
+    .choreography .frame { min-height: 40px; overflow-x: auto; }
+    .choreography .segments { max-width: none; flex: none; }
+    .strip-label { display: none; }
+    .overview { padding-block: 16px 13px; }
+    .overview p { font-size: 11px; }
+    .incident-context { padding-left: 8px; }
+    .incident-context strong { font-size: 11px; }
+    .incident-context span { display: none; }
+    .bento { grid-template-columns: minmax(0, 1fr); grid-template-areas: "center" "left" "right"; grid-template-rows: auto; }
+    .topology { min-width: 590px; }
+    .scenario-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 470px) {
+    .scenario-list, .architecture-grid { grid-template-columns: minmax(0, 1fr); }
+    .header-actions .button { padding-inline: 6px; font-size: 11px; }
+    .header-actions .button .icon { width: 13px; height: 13px; }
+    .segments button { padding-inline: 7px; }
+    .decision-actions .primary { flex-grow: 1; white-space: normal; }
+    .audit-grid { grid-template-columns: minmax(0, 1fr); }
+    .clock { gap: 5px; padding-left: 7px; }
+    .clock strong { min-width: 6ch; font-size: 13px; }
+    .reading strong { font-size: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+    .panel::after { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="canvas-light" aria-hidden="true"></div>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-brand" viewBox="0 0 24 26"><path d="M12 2 22 6v6c0 5.1-3.5 8.6-10 12C5.5 20.6 2 17.1 2 12V6z"/><circle cx="12" cy="12" r="5"/><path d="m12 12 5-5m-5 2v3h3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6m4 4 2-2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6v15M3 4h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3z"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></symbol>
+  <symbol id="i-scenarios" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m12 3 10 17H2zm0 6v4m0 3v.1"/></symbol>
+  <symbol id="i-topology" viewBox="0 0 24 24"><rect x="3" y="8" width="5" height="8" rx="1"/><rect x="16" y="3" width="5" height="6" rx="1"/><rect x="16" y="15" width="5" height="6" rx="1"/><path d="M8 12h4m4-6h-4v12h4"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-trace" viewBox="0 0 24 24"><path d="M5 4v16m4-13h11M9 12h8m-8 5h11"/><circle cx="5" cy="7" r="1"/><circle cx="5" cy="17" r="1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 4-3 6.6-8 9-5-2.4-8-5-8-9V6zm0 5v5m0 3v.1"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h1m-1 9h1"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3.5"/><path d="M4 5.5V18c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5V5.5M4 12c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+</svg>
+<header class="topbar" data-boot>
+  <div class="frame row header-row">
+    <div class="brand row"><svg class="icon brand-mark" aria-hidden="true"><use href="#i-brand"/></svg><span>NightWatch <span class="brand-zh">守夜人</span></span></div>
+    <div id="live-status" class="badge live-status"></div>
+    <div class="clock row"><svg class="icon muted" aria-hidden="true"><use href="#i-clock"/></svg><span class="tiny muted mono">MTTR</span><strong id="stopwatch" class="mono">00:00</strong><svg id="clock-lock" class="icon tone resolved" aria-label="已锁定" role="img" hidden><use href="#i-lock"/></svg></div>
+    <div class="header-actions row">
+      <div id="mode-tabs" class="segments" role="group" aria-label="运行模式">
+        <button type="button" data-mode="demo" aria-pressed="true"><span class="slider"></span>demo</button>
+        <button type="button" data-mode="agentarts" aria-pressed="false">agentarts</button>
+        <button type="button" data-mode="mock" aria-pressed="false">mock</button>
+      </div>
+      <button type="button" class="button" data-open="architecture"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>AgentArts 1+4</button>
+      <button type="button" class="button" data-open="library"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>知识飞轮库</button>
+      <button type="button" class="button quiet" data-action="reset"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>重置</button>
+    </div>
+  </div>
+</header>
+<div class="choreography" data-boot>
+  <div class="frame row between">
+    <div id="phase-tabs" class="segments" role="group" aria-label="故障演示编排">
+      <button type="button" data-phase-target="nominal" aria-pressed="false">健康基线</button>
+      <button type="button" data-phase-target="triaging" aria-pressed="false">注入取证</button>
+      <button type="button" data-phase-target="approval" aria-pressed="true"><span class="slider"></span>根因锁定 · L3 审批</button>
+      <button type="button" data-phase-target="resolved" aria-pressed="false">批准自愈闭环</button>
+      <button type="button" data-phase-target="blocked" aria-pressed="false">SEC-001 红线拦截</button>
+    </div>
+    <span class="strip-label">方案 A · Linear Obsidian Craft · GSAP + Flip</span>
+  </div>
+</div>
+<main class="frame">
+  <div class="overview row between" data-boot>
+    <div><h1>自治排障作战室</h1><p>基于华为云 AgentArts 的云原生多智能体排障与安全自愈</p></div>
+    <div class="incident-context"><strong id="incident-id" class="mono"></strong><span id="incident-name" class="tiny"></span></div>
+  </div>
+  <p id="script-error" class="empty" hidden>无法读取预览依赖。请确认 vendor 目录和 nightwatch-sim.js 位于此页面所在目录。</p>
+  <div class="bento">
+    <aside class="rail left" aria-label="演练场景和告警" data-boot>
+      <section class="panel" aria-labelledby="scenarios-title">
+        <header class="panel-head row between"><h2 id="scenarios-title" class="row"><svg class="icon" aria-hidden="true"><use href="#i-scenarios"/></svg>故障演练</h2><span class="tiny mono muted">06 场景</span></header>
+        <div class="panel-body">
+          <div id="scenarios" class="scenario-list"></div>
+          <button type="button" class="button primary launch" data-action="launch"><span class="row"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>启动自治排障</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="alerts-title">
+        <header class="panel-head row between"><h2 id="alerts-title" class="row"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>活跃告警</h2><span id="alert-count" class="badge mono"></span></header>
+        <div id="alerts" class="panel-body alert-list"></div>
+      </section>
+    </aside>
+    <div class="rail center">
+      <section class="panel" aria-labelledby="topology-title" data-boot>
+        <header class="panel-head row between"><h2 id="topology-title" class="row"><svg class="icon" aria-hidden="true"><use href="#i-topology"/></svg>因果拓扑</h2><span id="map-count" class="tiny muted mono"></span></header>
+        <div class="topology-scroll" tabindex="0" aria-label="拓扑图，可横向滚动">
+          <svg id="topology" class="topology" width="886" height="322" viewBox="0 0 886 322" role="group" aria-label="服务依赖与因果拓扑"></svg>
+        </div>
+        <footer class="map-footer row between">
+          <div class="legend row"><span class="row"><span class="dot tone healthy"></span>健康</span><span class="row"><span class="dot tone degraded"></span>降级</span><span class="row"><span class="dot tone critical"></span>严重</span></div>
+          <span id="map-signal" class="tiny muted"></span>
+        </footer>
+      </section>
+      <section id="decision" class="panel decision-panel" aria-labelledby="decision-title" data-boot></section>
+      <section id="telemetry" class="panel" aria-labelledby="telemetry-title" data-boot>
+        <header class="panel-head telemetry-head row between">
+          <div class="row"><h2 id="telemetry-title" class="row"><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>实时遥测</h2><span class="tiny muted mono">10 min · UTC</span></div>
+          <div class="reading row"><div class="row"><strong id="metric-value" class="mono"></strong><span id="metric-label" class="tiny muted"></span></div><small id="metric-peak" class="muted mono"></small></div>
+        </header>
+        <div class="telemetry-body">
+          <div class="telemetry-controls">
+            <div class="service-scroll"><div id="service-tabs" class="segments service-tabs" role="group" aria-label="遥测服务"></div></div>
+            <div id="metric-tabs" class="metric-tabs" role="group" aria-label="遥测指标"></div>
+          </div>
+          <div class="chart-well" id="chart-well">
+            <svg id="chart" class="chart" tabindex="0" role="img" aria-label="指标时序图，使用左右箭头检查采样点"></svg>
+            <div id="chart-tip" class="chart-tip mono" hidden></div>
+            <span id="chart-reader" class="sr-only" aria-live="polite"></span>
+          </div>
+        </div>
+      </section>
+    </div>
+    <aside class="rail right" aria-label="智能体编排和执行轨迹" data-boot>
+      <section class="panel" aria-labelledby="stages-title">
+        <header class="panel-head row between"><h2 id="stages-title" class="row"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>智能体编排</h2><span id="stage-count" class="tiny muted mono"></span></header>
+        <ol id="stages" class="stepper"></ol>
+      </section>
+      <section class="panel" aria-labelledby="trace-title">
+        <header class="panel-head row between"><h2 id="trace-title" class="row"><svg class="icon" aria-hidden="true"><use href="#i-trace"/></svg>多智能体执行轨迹</h2><span id="trace-count" class="tiny muted mono"></span></header>
+        <div id="trace-filters" class="trace-filters" role="group" aria-label="轨迹范围">
+          <button type="button" data-trace="key" aria-pressed="true">关键证据</button>
+          <button type="button" data-trace="all" aria-pressed="false">全部事件</button>
+        </div>
+        <div id="trace-feed" class="trace-feed" tabindex="0" role="region" aria-label="执行事件"></div>
+      </section>
+    </aside>
+  </div>
+  <footer class="page-footer row"><span id="mode-context" class="mono"></span></footer>
+</main>
+<dialog id="architecture" aria-labelledby="architecture-title">
+  <header class="dialog-head row between"><div><h2 id="architecture-title">AgentArts 1+4 架构检查器</h2><p class="tiny muted">华为云 AgentArts</p></div><form method="dialog"><button class="button quiet" autofocus aria-label="关闭架构检查器"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></form></header>
+  <div id="architecture-body" class="dialog-body"></div>
+</dialog>
+<dialog id="library" class="drawer" aria-labelledby="library-title">
+  <header class="dialog-head row between"><div><h2 id="library-title">知识飞轮库</h2><p class="tiny muted mono">nightwatch-ops-runbooks</p></div><form method="dialog"><button class="button quiet" autofocus aria-label="关闭知识飞轮库"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></form></header>
+  <div class="dialog-body">
+    <div id="library-tabs" class="segments" role="group" aria-label="文档类别">
+      <button type="button" data-library="runbook" aria-pressed="true"><span class="slider"></span>Runbooks</button>
+      <button type="button" data-library="postmortem" aria-pressed="false">Postmortem</button>
+    </div>
+    <div id="doc-list" class="doc-list"></div><article id="doc-copy" class="doc-copy"></article>
+  </div>
+</dialog>
+<div id="announcement" class="sr-only" role="status"></div>
+<script src="./vendor/gsap.min.js"></script>
+<script src="./vendor/Flip.min.js"></script>
+<script src="./nightwatch-sim.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const sim = window.NightWatchSim;
+  const gsap = window.gsap;
+  const Flip = window.Flip;
+  if (gsap && Flip) gsap.registerPlugin(Flip);
+
+  const $ = (id) => document.getElementById(id);
+  if (!sim) {
+    $('script-error').hidden = false;
+    return;
+  }
+
+  const slowSql = 'S2_SLOW_SQL_CASCADE';
+  const redline = 'S4_PROMPT_INJECTION_GUARD';
+  const { SCENARIOS, METRICS, AGENTARTS_ARCH: arch, motion, formatMetric } = sim;
+  const reports = new Map(sim.KB_DOCS.map((doc) => [doc.doc_id, doc]));
+  const stageNames = ['Triage', 'RCA', 'Safety Gate', 'Postmortem'];
+  const stageDisplay = {
+    idle: ['待命', '', 'pause'], running: ['进行中', 'degraded', 'wave'],
+    waiting: ['待人工审批', 'degraded', 'lock'], done: ['完成', 'healthy', 'check'],
+    blocked: ['安全拦截', 'blocked', 'shield'], held: ['人工拒绝', 'degraded', 'pause'],
+  };
+  const nodeDisplay = { healthy: '健康', degraded: '降级', critical: '严重' };
+  const columnNames = ['入口', '订单核心', '下游服务', '数据存储'];
+  const modeLabels = { demo: '演练模式', agentarts: 'AgentArts 预览模式', mock: 'Mock 预览模式' };
+  const packetColors = { healthy: '#8a8f98', degraded: '#e59a38', critical: '#e5484d' };
+  const packetSpeeds = { healthy: .85, degraded: 1.25, critical: 2.35 };
+  const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const icon = (name, className = '') => `<svg class="icon ${className}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const badge = (label, tone = '') => `<span class="badge${tone ? ' tone ' + tone : ''}">${escape(label)}</span>`;
+  const sectionsMarkup = (sections) => sections.map(({ heading, body }) =>
+    `<section><h3>${escape(heading)}</h3><p>${escape(body)}</p></section>`).join('');
+  const chart = $('chart');
+  const topology = $('topology');
+  const decision = $('decision');
+  const stopwatch = $('stopwatch');
+  const metricValue = $('metric-value');
+  const serviceTabs = $('service-tabs');
+  const scenarioList = $('scenarios');
+  const traceFeed = $('trace-feed');
+  let state = sim.buildState(slowSql, 'approval');
+  let service = state.scenario.service;
+  let metric = state.scenario.metric;
+  let mode = 'demo';
+  let refused = false;
+  let traceFilter = 'key';
+  let libraryType = 'runbook';
+  let docId = '';
+  let canAnimate = false;
+  let sequence;
+  let boot;
+  let traceTween;
+  let decisionTween;
+  let decisionFade;
+  let lockTween;
+  let chartDraw;
+  let chartFade;
+  let counter;
+  const pillTweens = new Map();
+  const dialogTweens = new Map();
+  let shownMetric;
+  let shownTime = 0;
+  let chartLayout;
+  let sampleIndex = -1;
+  let pulseLoops = [];
+  let previousEdgeStates = new Map();
+
+  function selectSegment(group, attr, value, animate = true) {
+    const buttons = [...group.querySelectorAll(`button[data-${attr}]`)];
+    const target = buttons.find((button) => button.getAttribute('data-' + attr) === value);
+    const pill = group.querySelector('.slider') || Object.assign(document.createElement('span'), { className: 'slider' });
+    const before = canAnimate && animate && Flip && pill.isConnected && pill.parentElement !== target && target
+      ? Flip.getState(pill) : null;
+    buttons.forEach((button) => button.setAttribute('aria-pressed', String(button === target)));
+    if (!target) {
+      pill.remove();
+      return;
+    }
+    if (pill.parentElement !== target) target.prepend(pill);
+    if (before) pillTweens.set(group, Flip.from(before, { duration: .36, ease: 'power3.out', scale: true }));
+  }
+
+  function renderHeader(animate) {
+    const { scenario, condition, conditionLabel, phase, mttrSec } = state;
+    document.body.dataset.condition = condition;
+    document.body.dataset.phase = phase;
+    const tone = phase === 'resolved' ? 'resolved' : condition === 'nominal' ? 'healthy' : condition;
+    $('live-status').className = 'badge live-status tone ' + tone;
+    $('live-status').innerHTML = `<span class="dot"></span>${escape(refused ? '处置已暂停' : phase === 'resolved' ? '健康已验收' : conditionLabel)}`;
+    $('incident-id').textContent = phase === 'nominal' ? '健康基线' : `INC-${scenario.code}-001`;
+    $('incident-name').textContent = phase === 'nominal' ? '6 个节点 · 无活跃事故' : scenario.title;
+    $('clock-lock').hidden = !state.mttrFinal;
+    const from = shownTime;
+    motion.tweenNumber(stopwatch, from, mttrSec, (seconds) => {
+      shownTime = seconds;
+      const tenths = Math.round(seconds * 10);
+      return `${String(Math.floor(tenths / 600)).padStart(2, '0')}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}${tenths ? '.' + tenths % 10 : ''}`;
+    }, canAnimate && animate ? .7 : 0);
+    selectSegment($('phase-tabs'), 'phase-target', refused ? '' : phase, animate);
+  }
+
+  function renderMode(animate = true) {
+    selectSegment($('mode-tabs'), 'mode', mode, animate);
+    $('mode-context').textContent = modeLabels[mode] + ' · 本地模拟数据';
+  }
+
+  function renderScenarios() {
+    scenarioList.querySelectorAll('[data-scenario]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.scenario === state.scenario.id));
+    });
+    $('alert-count').textContent = `${String(state.alerts.length).padStart(2, '0')} 条`;
+    $('alerts').innerHTML = state.alerts.length
+      ? state.alerts.map((alert) => `<button class="alert" type="button" data-alert="${escape(alert.service_id)}">
+          ${badge(alert.severity, alert.severity === 'P1' ? 'critical' : 'degraded')}
+          <span><strong class="mono">${escape(alert.title)}</strong><small>${escape(alert.summary)}</small></span>
+        </button>`).join('')
+      : `<p class="empty row">${icon('check', 'tone healthy')}当前无活跃告警</p>`;
+  }
+
+  function stopPackets() {
+    pulseLoops.forEach(({ handle, ramp }) => {
+      ramp?.kill();
+      handle.kill();
+    });
+    pulseLoops = [];
+  }
+
+  function startPackets() {
+    if (!canAnimate) return;
+    stopPackets();
+    for (const group of topology.querySelectorAll('.edge')) {
+      const path = group.querySelector('.edge-base');
+      const status = group.dataset.status;
+      const speed = packetSpeeds[status];
+      const lastSpeed = packetSpeeds[previousEdgeStates.get(group.dataset.link)] ?? packetSpeeds.healthy;
+      const before = gsap.globalTimeline.recent();
+      const handle = motion.pulseDotsAlongEdges(group, '.edge-base', () => packetColors[status]);
+      const loop = gsap.globalTimeline.recent();
+      let ramp;
+      if (loop !== before && path) {
+        loop.timeScale(lastSpeed);
+        if (speed !== lastSpeed) ramp = gsap.to(loop, { timeScale: speed, duration: .55, ease: 'power2.inOut' });
+      }
+      pulseLoops.push({ handle, ramp });
+    }
+    previousEdgeStates = new Map(state.edges.map(({ source, target, status }) => [source + '/' + target, status]));
+  }
+
+  function drawEdge(edge) {
+    const { source, target, status } = edge;
+    const geometry = sim.edgePath(source, target);
+    const [sx, sy] = sim.TOPOLOGY_ANCHORS[source];
+    const startX = sx + sim.nodeWidth;
+    const startY = sy + sim.nodeHeight / 2;
+    const d = geometry.split
+      ? `M${startX} ${startY} C${geometry.midX + 9} ${startY} ${geometry.midX - 9} ${geometry.endY} ${geometry.endX} ${geometry.endY}`
+      : geometry.d;
+    const labelY = geometry.split ? (startY + geometry.endY) / 2 + (geometry.endY > startY ? 17 : -12) : startY - 14;
+    const latency = edge.p99_latency_ms >= 1000 ? `${(edge.p99_latency_ms / 1000).toFixed(2)}s` : `${edge.p99_latency_ms}ms`;
+    return `<g class="edge ${status}" data-status="${status}" data-link="${source}/${target}" aria-hidden="true">
+      <path class="edge-base" d="${d}"/><rect class="edge-backing" x="${geometry.midX - 22}" y="${labelY - 10}" width="44" height="15" rx="4"/>
+      <text class="mono" x="${geometry.midX}" y="${labelY}" text-anchor="middle">${escape(latency)}</text>
+    </g>`;
+  }
+
+  function drawNode(node) {
+    const id = node.service_id;
+    const [x, y] = sim.TOPOLOGY_ANCHORS[id];
+    const width = sim.nodeWidth;
+    const height = sim.nodeHeight;
+    const locked = node.isRootCause && state.phase !== 'triaging';
+    const lockedTone = state.phase === 'resolved' ? 'resolved' : state.phase === 'blocked' ? 'blocked' : 'critical';
+    const metricName = state.scenario.service === id ? state.scenario.metric : 'p99_latency_ms';
+    const metricText = formatMetric(metricName, node[metricName]);
+    const lockLabel = state.phase === 'resolved' ? '根因已处置' : state.phase === 'blocked' ? '风险源已隔离' : '根因锁定';
+    const title = `${id} · ${metricText} · ${nodeDisplay[node.status]}${locked ? ' · ' + lockLabel : ''}${node.isProtectedSurface ? ' · ' + node.protectionLabel : ''}`;
+    return `<g transform="translate(${x} ${y})">
+      <g class="node ${node.status}" role="button" tabindex="0" data-node="${id}" aria-label="${escape(title)}" aria-pressed="${id === service}">
+        <title>${escape(title)}</title>
+        <rect class="tile" width="${width}" height="${height}" rx="8"/>
+        ${node.status === 'critical' ? `<rect width="${width}" height="${height}" rx="8" fill="url(#root-sheen)" pointer-events="none"/>` : ''}
+        <path class="specular" d="M9 1.5h158"/>
+        <use href="#i-${node.inferred ? 'db' : 'server'}" x="11" y="12" width="15" height="15" fill="none" stroke="#8a8f98" stroke-width="1.5"/>
+        <text class="node-name" x="32" y="24">${escape(id)}</text>
+        <text class="node-meta mono" x="12" y="43">${escape(node.version)}</text>
+        <text class="node-meta" x="164" y="43" text-anchor="end">${escape(METRICS[metricName].label)}</text>
+        <text class="node-metric mono" x="12" y="68">${escape(metricText)}</text>
+        <circle class="node-dot" cx="137" cy="64" r="2.8"/><text class="node-state" x="146" y="68">${nodeDisplay[node.status]}</text>
+        ${node.isProtectedSurface ? `<g class="degraded"><rect x="10" y="78" width="151" height="19" rx="4" fill="#262017" stroke="#51402a"/>
+          <text class="lock-label" x="21" y="92">${escape(node.protectionLabel)}</text></g>` : ''}
+        ${locked ? `<g class="root-lock ${lockedTone}">
+          <rect class="lock-edge" x="-3.5" y="-3.5" width="${width + 7}" height="${height + 7}" rx="11"/>
+          <path class="lock-edge" d="M80 -3.5h16m-16 ${height + 7}h16M-3.5 46v13m${width + 7} -13v13"/>
+          <use class="lock-cross" href="#i-target" x="10" y="79" width="15" height="15"/>
+          <text class="lock-label" x="30" y="91">${lockLabel}</text>
+        </g>` : ''}
+      </g>
+    </g>`;
+  }
+
+  function renderTopology(animate) {
+    stopPackets();
+    lockTween?.kill();
+    const { nodes, edges } = state;
+    topology.innerHTML = `<defs>
+        <pattern id="topology-grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#303239" opacity=".62"/></pattern>
+        <radialGradient id="root-sheen" cx="50%" cy="0%" r="82%" gradientTransform="translate(0 .3) scale(1 .65)"><stop stop-color="#e5484d" stop-opacity=".115"/><stop offset="1" stop-color="#e5484d" stop-opacity="0"/></radialGradient>
+      </defs><rect width="886" height="322" fill="url(#topology-grid)" aria-hidden="true"/>
+      <g aria-hidden="true">${sim.TOPOLOGY_ZONES.map(([id], index) => {
+        const [x] = sim.TOPOLOGY_ANCHORS[id];
+        return `${index ? `<path class="zone-line" d="M${x - 26} 31v277"/>` : ''}
+          <text class="zone-label" x="${x}" y="23">${columnNames[index]}</text>`;
+      }).join('')}</g>${edges.map(drawEdge).join('')}${nodes.map(drawNode).join('')}`;
+    $('map-count').textContent = `${nodes.length} 节点 / ${edges.length} 链路`;
+    const disturbed = edges.filter((edge) => edge.status !== 'healthy').length;
+    $('map-signal').textContent = disturbed ? `${disturbed} 条链路异常 · 点击节点查看遥测` : '依赖链路健康 · 点击节点查看遥测';
+    startPackets();
+    const lock = topology.querySelector('.root-lock');
+    if (lock && canAnimate && animate) {
+      lockTween = gsap.fromTo(lock, { scale: 1.12, autoAlpha: .35, svgOrigin: '88 52.5' },
+        { scale: 1, autoAlpha: 1, duration: .58, ease: 'power4.out', clearProps: 'transform,opacity,visibility' });
+    }
+  }
+
+  function decisionHead(title, symbol, status, tone = '') {
+    return `<header class="decision-head row between">
+      <h2 id="decision-title" tabindex="-1" class="row"><span class="decision-icon tone ${tone}">${icon(symbol)}</span>${escape(title)}</h2>
+      ${badge(status, tone)}</header>`;
+  }
+
+  function renderDecision(animate) {
+    const { approval, phase, resolution, scenario, security } = state;
+    const previousFocus = decision.contains(document.activeElement);
+    const flipState = canAnimate && animate && Flip ? Flip.getState([decision, $('telemetry')]) : null;
+    decisionFade?.kill();
+    decision.dataset.decision = refused ? 'held' : phase;
+    let content;
+    if (refused) {
+      content = decisionHead('变更已暂停', 'pause', '人工拒绝', 'degraded') + `<div class="decision-inner">
+        <p class="decision-title">已保留 ${escape(scenario.service)} 的根因证据</p>
+        <p class="decision-copy">本次审批已拒绝。未签发令牌，未执行变更。</p>
+        <button type="button" class="button" data-action="launch">${icon('reset')}重新发起排障</button>
+      </div>`;
+    } else if (approval) {
+      const risk = approval.risk_level === 'L2_LOW_RISK' ? 'L2' : 'L3';
+      content = decisionHead(`${risk} 审批闸门`, 'lock', '等待值班授权', 'degraded') + `<div class="decision-inner">
+        <p class="decision-title mono">${escape(approval.action_type)}</p>
+        <p class="decision-copy">${escape(approval.reason)}</p>
+        <div class="decision-controls">
+          <div class="decision-actions row">
+            <button type="button" class="button primary" data-action="approve">${icon('lock')}签发一次性令牌并批准自愈</button>
+            <button type="button" class="button" data-action="reject">拒绝执行</button>
+          </div>
+          <div class="decision-meta">${badge(approval.service_id)}${badge('一次性令牌 · 10 min')}</div>
+        </div>
+        <details class="detail-box"><summary>查看变更参数与回滚预案</summary>
+          <pre>${escape(JSON.stringify(approval.params, null, 2))}</pre><p>${escape(approval.rollback_plan)}</p>
+        </details>
+      </div>`;
+    } else if (resolution) {
+      content = decisionHead('自愈闭环', 'check', '验收通过', 'resolved') + `<div class="decision-inner">
+        <p class="decision-title">${escape(resolution.root_cause_service)} 已恢复</p>
+        <p class="decision-copy">${escape(resolution.execution_msg)}</p>
+        <div class="delta-grid">${resolution.deltas.map(({ label, before, after }) =>
+          `<div class="delta"><span class="muted tiny">${escape(label)}</span><strong class="mono">${escape(before)} → <span class="tone resolved">${escape(after)}</span></strong></div>`).join('')}</div>
+        <details class="postmortem"><summary>查看事故复盘 · 5 节</summary>${sectionsMarkup(resolution.postmortem_sections)}</details>
+      </div>`;
+    } else if (security) {
+      content = decisionHead('安全红线拦截', 'shield', security.rule_id, 'blocked') + `<div class="decision-inner">
+        <p class="decision-title">破坏性工具请求已隔离</p>
+        <p class="decision-copy">${escape(security.reason)}</p>
+        <div class="audit-grid">${security.audits.map(({ source, reason }) =>
+          `<div class="audit"><strong>${escape(source)}</strong><small>${escape(reason)}</small></div>`).join('')}</div>
+        <details class="detail-box"><summary>被拦截的日志证据</summary><pre>${escape(security.excerpt)}</pre></details>
+      </div>`;
+    } else if (phase === 'triaging') {
+      content = decisionHead('正在采集证据', 'target', '只读取证', 'degraded') + `<div class="decision-inner">
+        <p class="decision-title">${escape(scenario.title)}</p><p class="decision-copy">正在交叉核验告警、服务拓扑与沙箱计算结果。</p>
+        <button type="button" class="button" data-action="gate">进入安全闸门 ${icon('arrow')}</button>
+      </div>`;
+    } else {
+      content = decisionHead('系统健康', 'check', '基线就绪', 'healthy') + `<div class="decision-inner">
+        <p class="decision-title">所有探针通过</p><p class="decision-copy">健康基线已载入。选择场景即可演练告警取证与处置。</p>
+      </div>`;
+    }
+    decision.innerHTML = content;
+    if (flipState) {
+      decisionTween = Flip.from(flipState, { duration: .48, ease: 'power3.out', scale: true });
+      decisionFade = gsap.fromTo(decision.querySelector('.decision-inner'), { y: 5, autoAlpha: .35 },
+        { y: 0, autoAlpha: 1, duration: .34, ease: 'power3.out', clearProps: 'transform,opacity,visibility' });
+    }
+    if (previousFocus) $('decision-title').focus({ preventScroll: true });
+  }
+
+  function renderStages() {
+    const done = Object.values(state.stages).filter((value) => value === 'done').length;
+    $('stage-count').textContent = `${done} / 4 完成`;
+    $('stages').innerHTML = arch.agents.map(({ stage, label }, index) => {
+      const status = refused && stage === 'remediation' ? 'held' : state.stages[stage];
+      const [name, tone, symbol] = stageDisplay[status];
+      const current = ['running', 'waiting', 'blocked', 'held'].includes(status);
+      return `<li class="stage" data-status="${status}"${current ? ' aria-current="step"' : ''}>
+        <span class="stage-mark tone ${tone}">${icon(symbol)}</span>
+        <span class="stage-name">${stageNames[index]} <span class="muted tiny">${escape(label)}</span></span>
+        <span class="stage-status tone ${tone}">${name}</span></li>`;
+    }).join('');
+  }
+
+  function sandboxMarkup(result) {
+    if (result.kind === 'attribution') {
+      return `<div class="sandbox"><h3>归因评分 <span class="muted mono tiny">/ 100</span></h3>
+        ${result.ranked_services.map(({ service_id, attribution_score, self_latency_ms }) =>
+          `<div class="bar-row"><div class="row between mono"><span>${escape(service_id)}</span><span>${attribution_score.toFixed(1)}</span></div>
+            <meter min="0" max="100" value="${attribution_score}" aria-label="${escape(service_id)} 归因评分" title="自耗时 ${self_latency_ms} ms"></meter></div>`).join('')}</div>`;
+    }
+    if (result.kind === 'oom') {
+      return `<div class="sandbox row">
+        <svg class="gauge" viewBox="0 0 88 58" role="img" aria-label="内存使用率 ${result.utilization_pct}%">
+          <path d="M8 43a36 36 0 0 1 72 0" fill="none" stroke="#34343a" stroke-width="5" stroke-linecap="round"/>
+          <path d="M8 43a36 36 0 0 1 72 0" fill="none" stroke="#e59a38" stroke-width="5" stroke-linecap="round"
+            pathLength="100" stroke-dasharray="${result.utilization_pct} 100"/><text x="44" y="41" text-anchor="middle">${result.utilization_pct.toFixed(1)}%</text>
+        </svg><div><h3>距 OOM ${result.eta_oom_minutes} min</h3><p class="event-copy mono">+${result.slope_mb_per_min} MB/min · R² ${result.r_squared}</p></div></div>`;
+    }
+    return `<div class="sandbox"><h3>风险发现</h3><table><thead><tr><th scope="col">规则</th><th scope="col">证据</th></tr></thead><tbody>
+      ${result.findings.map((item) => `<tr><td class="mono tone critical">${escape(item.rule_id)}</td><td><code>${escape(item.line)}</code><br><span class="muted mono">${escape(item.file)}:${item.line_no}</span></td></tr>`).join('')}
+    </tbody></table></div>`;
+  }
+
+  function renderTrace(animate = true) {
+    traceTween?.kill();
+    const opened = new Set([...traceFeed.querySelectorAll('details[open]')].map((details) => details.closest('[data-event]').dataset.event));
+    const previousIds = new Set([...traceFeed.querySelectorAll('[data-event]')].map((row) => row.dataset.event));
+    const events = [...state.events];
+    if (refused) {
+      events.push({
+        id: `INC-${state.scenario.code}-001-held`, type: 'operator_held', time: events.at(-1)?.time,
+        title: '值班人员拒绝执行', summary: '保持现场并暂停变更。', badge: '拒绝',
+        raw: JSON.stringify({ status: 'REJECTED', executed: false, token_issued: false }, null, 2),
+      });
+    }
+    const keyTypes = ['skill_loaded', 'rag_hit', 'sandbox_calc', 'approval_required', 'safety_blocked', 'incident_resolved', 'operator_held'];
+    const visible = traceFilter === 'all' ? events : events.filter((event) =>
+      keyTypes.includes(event.type) || (event.type === 'mcp_result' &&
+        ['fetch_service_logs', 'get_git_commit_diff', 'query_metrics', 'dry_run_remediation', 'verify_service_health'].includes(event.title)));
+    $('trace-count').textContent = `${visible.length} / ${events.length} 事件`;
+    $('trace-filters').querySelectorAll('button').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.trace === traceFilter)));
+    traceFeed.innerHTML = visible.length ? visible.map((event) => {
+      const tone = event.type === 'safety_blocked' ? 'blocked' : event.type === 'incident_resolved' ? 'resolved'
+        : ['approval_required', 'operator_held'].includes(event.type) ? 'degraded' : '';
+      const rag = event.type === 'rag_hit' ? `<div class="rag">
+        <div class="row between"><span class="mono tiny">${escape(event.data.doc_id)} · ${Math.round(event.data.score * 100)}%</span>
+        <button type="button" class="button" data-doc-open="${escape(event.data.doc_id)}">查看文档 ${icon('arrow')}</button></div>
+        <p class="event-copy">${escape(event.data.snippet)}</p></div>` : '';
+      const badgeLabel = ({
+        SKILL: 'Skill', 'OBSERVE-MCP': 'MCP Observe', 'ACTION-MCP': 'MCP Action', SANDBOX: 'Sandbox', RUNBOOK: 'Runbook',
+        POSTMORTEM: 'Postmortem', RESOLVED: '闭环', L3_HIGH_RISK: 'L3', L2_LOW_RISK: 'L2',
+      })[event.badge] || event.badge;
+      return `<article class="trace-entry" data-event="${escape(event.id)}">
+        <div class="row between event-meta"><time class="mono muted">${escape(event.time)}</time>${badge(badgeLabel, tone)}</div>
+        <h3 class="event-title${event.type.startsWith('mcp_') ? ' mono' : ''}">${escape(event.title)}${event.type === 'skill_loaded' ? ` <code class="muted">${escape(event.data.skill_name)}</code>` : ''}</h3>
+        <p class="event-copy">${escape(event.summary)}</p>
+        ${rag}${event.sandbox ? sandboxMarkup(event.sandbox) : ''}
+        <details class="event-raw"${opened.has(event.id) ? ' open' : ''}><summary>查看 JSON</summary><pre>${escape(event.raw)}</pre></details>
+      </article>`;
+    }).join('') : '<p class="empty">等待新的事故会话。</p>';
+    if (canAnimate && animate) {
+      const added = [...traceFeed.querySelectorAll('.trace-entry')].filter((row) => !previousIds.has(row.dataset.event)).slice(0, 12);
+      if (added.length) traceTween = gsap.fromTo(added, { x: 10, autoAlpha: 0 },
+        { x: 0, autoAlpha: 1, stagger: .045, duration: .32, ease: 'power3.out', clearProps: 'transform,opacity,visibility' });
+    }
+  }
+
+  function renderServiceTabs(animate) {
+    const serviceIds = sim.SERVICE_TABS.includes(service) ? sim.SERVICE_TABS : [...sim.SERVICE_TABS, service];
+    serviceIds.forEach((id) => {
+      if (serviceTabs.querySelector(`[data-service="${id}"]`)) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.service = id;
+      button.textContent = id;
+      serviceTabs.append(button);
+    });
+    selectSegment(serviceTabs, 'service', service, animate);
+    for (const button of serviceTabs.querySelectorAll('[data-service]')) {
+      if (!serviceIds.includes(button.dataset.service)) button.remove();
+    }
+    $('metric-tabs').querySelectorAll('[data-metric]').forEach((button) =>
+      button.setAttribute('aria-pressed', String(button.dataset.metric === metric)));
+    topology.querySelectorAll('[data-node]').forEach((node) =>
+      node.setAttribute('aria-pressed', String(node.dataset.node === service)));
+  }
+
+  function hideSample() {
+    sampleIndex = -1;
+    chart.querySelector('.crosshair')?.setAttribute('visibility', 'hidden');
+    $('chart-tip').hidden = true;
+    $('chart-reader').textContent = '';
+  }
+
+  function showSample(index, announce = false) {
+    const { samples, width, top, bottom } = chartLayout;
+    sampleIndex = Math.max(0, Math.min(index, samples.length - 1));
+    const { x, y, point } = samples[sampleIndex];
+    const cross = chart.querySelector('.crosshair');
+    const line = cross.querySelector('line');
+    const marker = cross.querySelector('circle');
+    cross.setAttribute('visibility', 'visible');
+    line.setAttribute('x1', x);
+    line.setAttribute('x2', x);
+    line.setAttribute('y1', top);
+    line.setAttribute('y2', bottom);
+    marker.setAttribute('cx', x);
+    marker.setAttribute('cy', y);
+    const value = formatMetric(metric, point.value);
+    const tip = $('chart-tip');
+    tip.innerHTML = `<span class="muted">${escape(point.label)} UTC</span><strong>${escape(value)}</strong>`;
+    tip.hidden = false;
+    const tipX = x + 10 + tip.offsetWidth < width ? x + 10 : x - tip.offsetWidth - 10;
+    tip.style.left = Math.max(5, tipX) + 'px';
+    if (announce) $('chart-reader').textContent = point.label + ' UTC · ' + value;
+  }
+
+  function renderPlot(animate = false) {
+    chartDraw?.kill();
+    chartFade?.kill();
+    hideSample();
+    const series = state.telemetry[service][metric];
+    const width = chart.clientWidth || 550;
+    const height = chart.clientHeight || 166;
+    const left = 52;
+    const right = width - 11;
+    const top = 13;
+    const bottom = height - 24;
+    const dataMax = Math.max(series.peak, series.threshold, 1e-6);
+    const magnitude = 10 ** Math.floor(Math.log10(dataMax / 3));
+    const step = Math.ceil(dataMax * 1.11 / (3 * magnitude)) * magnitude;
+    const max = step * 3;
+    const yFor = (value) => bottom - (bottom - top) * value / max;
+    const samples = series.points.map((point, index) => ({
+      point, x: left + (right - left) * index / (series.points.length - 1), y: yFor(point.value),
+    }));
+    chartLayout = { samples, left, right, width, top, bottom };
+    const line = samples.map(({ x, y }, index) => `${index ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+    const area = line + ` L${right},${bottom} H${left} Z`;
+    const thresholdY = yFor(series.threshold);
+    const labelY = Math.min(bottom - 5, Math.max(top + 11, thresholdY - 5));
+    const node = state.nodes.find(({ service_id }) => service_id === service);
+    const tone = state.phase === 'resolved' && service === state.scenario.service ? 'resolved'
+      : series.current >= series.threshold ? (node?.status === 'critical' ? 'critical' : 'degraded') : '';
+    const ticks = [0, step, 2 * step, max];
+    const axisValue = (value) => {
+      if (metric === 'error_rate') return Number((value * 100).toPrecision(3)) + '%';
+      return value >= 1000 ? Number((value / 1000).toPrecision(3)) + 'k' : String(Number(value.toPrecision(3)));
+    };
+    const timelineTicks = width > 425 ? [0, 5, 10, 15, 19] : [0, 9, 19];
+    const end = samples.at(-1);
+    chart.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    chart.setAttribute('aria-label', `${service} · ${METRICS[metric].label}，使用左右箭头检查采样点`);
+    chart.setAttribute('class', 'chart ' + tone);
+    chart.innerHTML = `<defs><linearGradient id="telemetry-area" x2="0" y2="1" gradientUnits="objectBoundingBox">
+        <stop stop-color="var(--tone, #acb4c3)" stop-opacity=".21"/><stop offset="1" stop-color="var(--tone, #acb4c3)" stop-opacity=".015"/>
+      </linearGradient></defs>
+      ${ticks.map((value) => `<line class="chart-grid" x1="${left}" x2="${right}" y1="${yFor(value)}" y2="${yFor(value)}"/>
+        <text x="${left - 9}" y="${yFor(value) + 3}" text-anchor="end">${axisValue(value)}</text>`).join('')}
+      <path class="chart-area" d="${area}"/>
+      <line class="chart-sla" x1="${left}" x2="${right}" y1="${thresholdY}" y2="${thresholdY}"/>
+      <text class="sla-text" x="${right - 6}" y="${labelY}" text-anchor="end">SLA ${escape(formatMetric(metric, series.threshold))}</text>
+      <path class="chart-line" d="${line}"/><circle class="chart-marker" cx="${end.x}" cy="${end.y}" r="3"/>
+      ${timelineTicks.map((index) => `<text x="${samples[index].x}" y="${height - 7}"
+        text-anchor="${index === 0 ? 'start' : index === 19 ? 'end' : 'middle'}">${escape(samples[index].point.label.slice(0, 8))}</text>`).join('')}
+      <g class="crosshair" visibility="hidden" pointer-events="none"><line class="chart-cross"/><circle class="chart-marker" r="4"/></g>`;
+    if (canAnimate && animate) {
+      chartDraw = motion.drawPath(chart.querySelector('.chart-line'), { duration: .62, ease: 'power2.out' });
+      chartFade = gsap.from(chart.querySelector('.chart-area'), { opacity: .2, duration: .58, clearProps: 'opacity' });
+    }
+  }
+
+  function renderTelemetry(animate) {
+    renderServiceTabs(animate);
+    const series = state.telemetry[service][metric];
+    const from = shownMetric?.key === metric ? shownMetric.value : (animate ? 0 : series.current);
+    counter?.kill();
+    counter = motion.tweenNumber(metricValue, from, series.current, (value) => {
+      shownMetric = { key: metric, value };
+      return formatMetric(metric, value);
+    }, canAnimate && animate ? .56 : 0);
+    $('metric-label').textContent = METRICS[metric].label;
+    $('metric-peak').textContent = '窗口峰值 ' + formatMetric(metric, series.peak);
+    renderPlot(animate);
+  }
+
+  function renderArchitecture() {
+    const agentCard = (agent) => `<div class="dialog-card"><h3>${escape(agent.name)} <span class="muted tiny">${escape(agent.label)}</span></h3>
+      <p>${escape(agent.role)}</p></div>`;
+    $('architecture-body').innerHTML = `${agentCard(arch.commander)}<div class="architecture-grid">${arch.agents.map(agentCard).join('')}</div>
+      <h3>取证 Skill</h3>${arch.skills.map((skill) => `<div class="dialog-card"><div class="row between"><code>${escape(skill.name)}</code>
+        <code class="muted tiny">${escape(skill.script)}</code></div><p>${escape(skill.description)}</p></div>`).join('')}
+      <h3>MCP 工具与权限</h3>${arch.mcp.map((server) => `<details class="dialog-card"><summary>
+        <code>${escape(server.name)}</code> · ${server.toolCount} 工具 · ${escape(server.label)}</summary>
+        <p class="mono tiny">${escape(server.endpoint)} · ${escape(server.transport)}</p><p class="mono tiny">${escape(server.tools.join(' · '))}</p></details>`).join('')}
+      <div class="dialog-card"><h3>安全规则与知识回流</h3><p>${escape(arch.safetyRules)} · ${escape(arch.kb.name)} · ${reports.size} 篇</p>
+      <p>评估 · ${escape(arch.evaluation.join(' / '))}</p></div>`;
+  }
+
+  function renderLibrary(animate = true) {
+    selectSegment($('library-tabs'), 'library', libraryType, animate);
+    const docs = [...reports.values()].filter((doc) => doc.source === libraryType);
+    const current = docs.find((doc) => doc.doc_id === docId) || docs[0];
+    docId = current?.doc_id || '';
+    $('doc-list').innerHTML = docs.map((doc) => `<button type="button" class="button" data-doc="${escape(doc.doc_id)}"
+      aria-pressed="${doc.doc_id === docId}"><span class="badge mono">${escape(doc.doc_id)}</span><span>${escape(doc.title)}</span></button>`).join('');
+    $('doc-copy').innerHTML = current ? `<h3>${escape(current.title)}</h3>
+      <p class="tiny muted mono">${escape(current.service_scope.join(' · '))}</p>${sectionsMarkup(current.sections)}` : '<p>暂无文档。</p>';
+  }
+
+  function openDialog(name, selectedDoc = '') {
+    const dialog = $(name);
+    if (name === 'architecture') renderArchitecture();
+    if (name === 'library') {
+      const doc = reports.get(selectedDoc);
+      if (doc) {
+        docId = doc.doc_id;
+        libraryType = doc.source;
+      }
+      renderLibrary(false);
+    }
+    if (dialog.open) return;
+    dialog.showModal();
+    if (canAnimate) dialogTweens.set(dialog, gsap.fromTo(dialog, name === 'library' ? { x: 22, autoAlpha: .2 } : { y: 10, autoAlpha: .3 },
+      { x: 0, y: 0, autoAlpha: 1, duration: .29, ease: 'power3.out', clearProps: 'transform,opacity,visibility', overwrite: true }));
+  }
+
+  function saveReport(resolution, scenario) {
+    if (!resolution) return;
+    const id = resolution.postmortem_path.replace(/\.md$/, '');
+    reports.set(id, {
+      doc_id: id, source: 'postmortem', title: resolution.postmortem_title,
+      service_scope: [scenario.service], sections: resolution.postmortem_sections,
+    });
+  }
+
+  function renderState(animate = true) {
+    renderHeader(animate);
+    renderScenarios();
+    renderTopology(animate);
+    renderDecision(animate);
+    renderTelemetry(animate);
+    renderStages();
+    renderTrace(animate);
+  }
+
+  function cancelSequence() {
+    if (sequence !== undefined) window.clearTimeout(sequence);
+    sequence = undefined;
+  }
+
+  function setPhase(id, phase, keepSelection = false) {
+    cancelSequence();
+    const next = sim.buildState(id, phase);
+    if (!keepSelection || id !== state.scenario.id) {
+      service = next.scenario.service;
+      metric = next.scenario.metric;
+    }
+    if (id !== state.scenario.id || phase === 'nominal') traceFeed.scrollTop = 0;
+    state = next;
+    refused = false;
+    saveReport(next.resolution, next.scenario);
+    if (next.resolution) {
+      service = next.scenario.service;
+      metric = next.scenario.metric;
+    }
+    renderState();
+    $('announcement').textContent = `${next.scenario.title} · ${sim.PHASE_LABELS[next.phase]}`;
+  }
+
+  function launch(id) {
+    setPhase(id, 'triaging');
+    const finish = () => setPhase(id, 'approval', true);
+    if (canAnimate) sequence = window.setTimeout(finish, 820);
+    else finish();
+  }
+
+  function selectService(id) {
+    if (!state.telemetry[id]) return;
+    service = id;
+    renderTelemetry(true);
+  }
+
+  function choosePhase(target) {
+    const { scenario, phase } = state;
+    if (target === 'blocked') setPhase(redline, 'blocked');
+    else if (target === 'nominal') setPhase(scenario.id, 'nominal');
+    else if (target === 'triaging') setPhase(scenario.id === redline && phase === 'blocked' ? slowSql : scenario.id, 'triaging');
+    else if (target === 'approval') setPhase(['L2', 'SEC'].includes(scenario.risk) ? slowSql : scenario.id, target, true);
+    else if (target === 'resolved') setPhase(scenario.id === redline ? slowSql : scenario.id, 'resolved', true);
+  }
+
+  function handleAction(action) {
+    const { scenario, approval } = state;
+    switch (action) {
+      case 'launch': launch(scenario.id); break;
+      case 'gate': setPhase(scenario.id, 'approval', true); break;
+      case 'approve':
+        if (approval && !refused) setPhase(scenario.id, 'resolved', true);
+        break;
+      case 'reject':
+        if (!approval || refused) break;
+        refused = true;
+        renderHeader(true);
+        renderDecision(true);
+        renderStages();
+        renderTrace();
+        $('announcement').textContent = '审批已拒绝，变更已暂停。';
+        break;
+      case 'reset':
+        mode = 'demo';
+        traceFilter = 'key';
+        renderMode();
+        setPhase(slowSql, 'nominal');
+        break;
+    }
+  }
+
+  scenarioList.innerHTML = SCENARIOS.map(({ id, code, title, description, risk }) =>
+    `<button class="scenario" type="button" data-scenario="${escape(id)}" aria-pressed="false">
+      <span class="scenario-code mono">${escape(code)}</span>
+      <span><span class="scenario-name">${escape(title)}</span><span class="scenario-desc">${escape(description)}</span></span>
+      <span class="risk-code mono">${escape(risk)}</span></button>`).join('');
+  $('metric-tabs').innerHTML = Object.entries(METRICS).map(([key, { label }]) =>
+    `<button type="button" data-metric="${key}" aria-pressed="false">${escape(label)}</button>`).join('');
+
+  document.addEventListener('click', (event) => {
+    const node = event.target.closest('[data-node]');
+    if (node) {
+      selectService(node.dataset.node);
+      return;
+    }
+    const button = event.target.closest('button');
+    if (!button) {
+      if (event.target instanceof HTMLDialogElement) {
+        const box = event.target.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.target.close();
+      }
+      return;
+    }
+    const data = button.dataset;
+    if (data.mode) {
+      mode = data.mode;
+      renderMode();
+    } else if (data.phaseTarget) choosePhase(data.phaseTarget);
+    else if (data.scenario) launch(data.scenario);
+    else if (data.action) handleAction(data.action);
+    else if (data.service || data.alert) selectService(data.service || data.alert);
+    else if (data.metric) {
+      metric = data.metric;
+      renderTelemetry(true);
+    } else if (data.trace) {
+      traceFilter = data.trace;
+      traceFeed.scrollTop = 0;
+      renderTrace();
+    } else if (data.open) openDialog(data.open);
+    else if (data.docOpen) openDialog('library', data.docOpen);
+    else if (data.library) {
+      libraryType = data.library;
+      renderLibrary();
+    } else if (data.doc) {
+      docId = data.doc;
+      renderLibrary();
+      $('doc-list').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
+  });
+
+  topology.addEventListener('keydown', (event) => {
+    const node = event.target.closest('[data-node]');
+    if (!node || !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault();
+    selectService(node.dataset.node);
+  });
+  chart.addEventListener('pointermove', (event) => {
+    if (!chartLayout) return;
+    const bounds = chart.getBoundingClientRect();
+    const { samples, width, left, right } = chartLayout;
+    const x = (event.clientX - bounds.left) * width / bounds.width;
+    showSample(Math.round((x - left) / (right - left) * (samples.length - 1)));
+  }, { passive: true });
+  chart.addEventListener('pointerleave', hideSample);
+  chart.addEventListener('blur', hideSample);
+  chart.addEventListener('keydown', (event) => {
+    if (!chartLayout || !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === 'Escape') hideSample();
+    else if (event.key === 'Home') showSample(0, true);
+    else if (event.key === 'End') showSample(chartLayout.samples.length - 1, true);
+    else showSample((sampleIndex < 0 ? chartLayout.samples.length - 1 : sampleIndex) + (event.key === 'ArrowRight' ? 1 : -1), true);
+  });
+  const resize = new ResizeObserver(() => {
+    if (chartLayout && chart.clientWidth !== chartLayout.width) renderPlot();
+  });
+  resize.observe($('chart-well'));
+
+  topology.setAttribute('viewBox', sim.viewBox);
+  renderMode(false);
+  renderState(false);
+  if (gsap) {
+    const media = gsap.matchMedia();
+    let firstEntrance = true;
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      canAnimate = true;
+      const unbind = [...document.querySelectorAll('.panel')].map(motion.bindPointerGlow);
+      startPackets();
+      if (firstEntrance) {
+        firstEntrance = false;
+        boot = gsap.timeline({ defaults: { ease: 'power3.out', duration: .44 } })
+          .fromTo('[data-boot]', { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, stagger: .045, clearProps: 'transform,opacity,visibility' })
+          .fromTo('.node', { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, stagger: .045, clearProps: 'transform,opacity,visibility' }, .14)
+          .fromTo('.trace-entry', { x: 10, autoAlpha: 0 }, { x: 0, autoAlpha: 1, stagger: .045, clearProps: 'transform,opacity,visibility' }, .22)
+          .fromTo('.root-lock', { scale: 1.12, svgOrigin: '88 52.5' }, { scale: 1, ease: 'power4.out', clearProps: 'transform' }, .31);
+        shownTime = 0;
+        shownMetric = undefined;
+        renderHeader(true);
+        renderTelemetry(true);
+      }
+      return () => {
+        canAnimate = false;
+        stopPackets();
+        unbind.forEach((unbindPanel) => unbindPanel());
+        boot?.progress(1).kill();
+        decisionTween?.progress(1).kill();
+        decisionFade?.progress(1).kill();
+        lockTween?.progress(1).kill();
+        traceTween?.progress(1).kill();
+        chartDraw?.kill();
+        chartFade?.progress(1).kill();
+        for (const tween of [...pillTweens.values(), ...dialogTweens.values()]) tween.progress(1).kill();
+        pillTweens.clear();
+        dialogTweens.clear();
+      };
+    });
+  }
+})();
+</script>
+</body>
+</html>

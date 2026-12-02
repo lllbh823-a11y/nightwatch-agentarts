@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="daylight">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F4F5F7" />
+    <script>
+      (() => {
+        let dark = false
+        try { dark = localStorage.getItem('nightwatch.theme') === 'aerospace' } catch {}
+        document.documentElement.dataset.theme = dark ? 'aerospace' : 'daylight'
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#101318' : '#F4F5F7'
+      })()
+    </script>
+    <meta name="description" content="NightWatch 守夜人 · 华为云 AgentArts 多智能体 SRE 作战室" />
+    <title>NightWatch 守夜人 · SRE 作战室</title>
+    <link rel="icon" href="/nightwatch.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

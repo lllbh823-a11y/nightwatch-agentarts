@@ -1,0 +1,1207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0A0A0A">
+  <title>NightWatch 守夜人 | 星际遥测作战室</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #0a0a0a; --panel: #111214; --raised: #16171a;
+      --line: #212327; --line-active: #363a3f;
+      --ink: #fff; --body: #dadbdf; --muted: #7d8187;
+      --sun: #ff7a17; --halo: #ffc285; --steel: #a0c3ec; --green: #34d399; --red: #ff4d2e;
+      --sans: 'Space Grotesk', Inter, 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-width: 0; background: var(--canvas); color: var(--body); font: 14px/1.5 var(--sans); }
+    button, select, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .55; }
+    button, summary, [tabindex] { -webkit-tap-highlight-color: transparent; }
+    :focus-visible { outline: 1px solid var(--steel); outline-offset: 4px; }
+    h1, h2, h3, h4, p, dl, dd { margin: 0; }
+    h1, h2, h3, h4, strong { color: var(--ink); font-weight: 500; }
+    ul, ol { margin: 0; padding: 0; list-style: none; }
+    svg { display: block; }
+    code, time, .mono, .label, .pill, .tab, .numeric { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .label { color: var(--muted); font-size: 10px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; }
+    .muted { color: var(--muted); }
+    .sun { color: var(--sun); } .steel { color: var(--steel); } .green { color: var(--green); } .red { color: var(--red); }
+    .icon { display: inline-block; width: 16px; height: 16px; flex: none; vertical-align: middle; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .skip { position: fixed; inset: 8px auto auto 8px; z-index: 10; padding: 8px 12px; color: var(--canvas); background: var(--ink); transform: translateY(-150%); }
+    .skip:focus { transform: none; }
+    .pill { display: inline-flex; min-height: 32px; align-items: center; justify-content: center; gap: 7px; padding: 6px 12px; border: 1px solid #ffffff47; border-radius: 9999px; background: transparent; color: var(--ink); font-size: 10px; letter-spacing: .035em; white-space: nowrap; }
+    .pill:hover:not(:disabled) { background: var(--raised); border-color: #ffffff9a; }
+    .pill.primary, .mode button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--canvas); }
+    .pill.primary:hover:not(:disabled) { background: #dadbdf; border-color: #dadbdf; }
+    .mode button[aria-pressed="true"]:hover { background: #dadbdf; border-color: #dadbdf; }
+    .mode { display: flex; gap: 2px; padding: 3px; border: 1px solid #ffffff47; border-radius: 9999px; }
+    .mode button { min-height: 24px; padding: 3px 9px; border-color: transparent; }
+    .topbar { min-height: 76px; display: grid; grid-template-columns: minmax(226px,1fr) auto minmax(0,1fr); align-items: center; gap: 24px; padding: 12px 24px; }
+    .identity { display: flex; gap: 12px; align-items: center; min-width: 0; }
+    .emblem { width: 40px; height: 40px; color: var(--ink); flex: none; }
+    .identity h1 { font-size: 25px; line-height: 1.04; letter-spacing: -.055em; white-space: nowrap; }
+    .identity h1 span { margin-left: 7px; color: var(--body); font-size: 13px; letter-spacing: 0; }
+    .identity p { margin-top: 5px; font-size: 9px; white-space: nowrap; }
+    .mission { display: flex; align-items: center; }
+    .mission > div { min-width: 134px; padding: 0 17px; border-left: 1px solid var(--line); }
+    .mission .clock { display: block; font-size: 25px; letter-spacing: -.06em; line-height: 1.1; color: var(--ink); min-width: 104px; }
+    .mission .status { display: flex; gap: 8px; align-items: center; min-height: 27px; font-size: 11px; white-space: nowrap; }
+    .status-dot { width: 6px; height: 6px; background: currentColor; transform: rotate(45deg); flex: none; }
+    .top-actions { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 7px; }
+    .rule { height: 1px; background: var(--line); transform-origin: left center; }
+    .phase-band { display: flex; min-height: 52px; align-items: stretch; padding: 0 24px; gap: 19px; }
+    .phase-band > .label { align-self: center; flex: none; }
+    .strip-scroll { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+    .tab-strip { display: flex; position: relative; width: max-content; min-width: 100%; }
+    .tab { border: 0; background: transparent; text-align: left; color: var(--muted); white-space: nowrap; font-size: 10px; }
+    .tab:hover, .tab[aria-selected="true"], .tab[aria-pressed="true"] { color: var(--ink); }
+    .tab:focus-visible { outline-offset: -4px; }
+    .phase-tab { padding: 0 16px; min-height: 51px; }
+    .phase-tab .tab-index { margin-right: 7px; color: var(--muted); }
+    .phase-tab[aria-pressed="true"] .tab-index { color: var(--phase-ink, var(--sun)); }
+    .phase-zh { margin-left: 6px; color: var(--muted); font-family: var(--sans); }
+    .phase-tab[aria-pressed="true"] .phase-zh { color: var(--body); }
+    .indicator { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; transform-origin: left center; background: var(--ink); pointer-events: none; }
+    .phase-band .indicator { background: var(--phase-ink, var(--sun)); }
+    .phase-id { margin-left: auto; }
+    .workroom { display: grid; grid-template-columns: 272px minmax(0, 1fr) 356px; min-width: 0; min-height: calc(100vh - 130px); }
+    .bay { min-width: 0; }
+    .left-bay, .center-bay { border-right: 1px solid var(--line); }
+    .bay-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 18px 20px; min-height: 56px; }
+    .bay-head h2 { font: 10px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+    .bay-head .icon { margin-right: 6px; width: 13px; height: 13px; }
+    .scenario-list { padding: 0 16px; }
+    .scenario { position: relative; display: grid; width: 100%; grid-template-columns: 26px minmax(0,1fr) auto; align-items: start; gap: 8px; text-align: left; padding: 12px 7px 11px; border: 0; border-top: 1px solid var(--line); background: transparent; }
+    .scenario:hover, .scenario[aria-pressed="true"] { background: var(--panel); }
+    .scenario[aria-pressed="true"]::before { content: ''; position: absolute; inset: 9px auto 9px 0; width: 2px; background: var(--sun); }
+    .scenario .id { padding-left: 3px; color: var(--muted); font-size: 11px; }
+    .scenario[aria-pressed="true"] .id { color: var(--sun); }
+    .scenario .name { display: block; color: var(--body); font-size: 13px; line-height: 1.35; }
+    .scenario[aria-pressed="true"] .name { color: var(--ink); }
+    .scenario .desc { display: block; margin-top: 4px; color: #96999e; font-size: 11px; line-height: 1.4; }
+    .risk { color: var(--muted); font: 9px/1.7 var(--mono); }
+    .launch-wrap { padding: 16px 16px 19px; }
+    .launch { width: 100%; justify-content: space-between; min-height: 37px; padding-inline: 12px; }
+    .alert-list { padding: 0 18px 16px; }
+    .alert { position: relative; border-top: 1px solid var(--line); padding: 10px 0 9px 14px; overflow-wrap: anywhere; }
+    .alert::before { content: ''; position: absolute; left: 1px; top: 16px; width: 5px; height: 5px; background: var(--alert-ink, var(--sun)); transform: rotate(45deg); }
+    .alert-title { color: var(--ink); font-size: 12px; }
+    .alert-meta { font-size: 9px; color: var(--alert-ink, var(--sun)); }
+    .alert p { font-size: 11px; margin-top: 3px; }
+    .side-note { display: flex; justify-content: space-between; gap: 8px; margin: 0 18px; padding: 14px 0; border-top: 1px solid var(--line); font-size: 9px; }
+    .module { padding: 18px 20px; min-width: 0; }
+    .section-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 13px; }
+    .section-head h2 { margin-top: 3px; font-size: clamp(19px, 1.6vw, 27px); line-height: 1.18; letter-spacing: -.045em; }
+    .section-head .right-label { text-align: right; flex: none; }
+    .radar { padding-block: 15px 10px; }
+    .radar .section-head { margin-bottom: 9px; }
+    .radar-frame { overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; background: #0d0e10; scrollbar-width: thin; }
+    .radar-frame svg { width: 100%; height: auto; min-width: 530px; }
+    .radar svg text, .scope svg text { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .radar svg .edge-base { fill: none; stroke-width: 1.15; opacity: .74; }
+    .radar svg .node { cursor: pointer; outline: none; }
+    .radar svg .node .node-frame { stroke: #363a3f; stroke-width: 1; fill: #111214; }
+    .radar svg .node:is(:hover,:focus-visible,.selected) .node-frame { stroke: #a0c3ec; }
+    .radar svg .node.locked .node-frame { fill: #1c130e; stroke: var(--sun); }
+    .radar svg .node.secure .node-frame { fill: #1a1110; stroke: var(--red); }
+    .radar svg .node.verified .node-frame { stroke: var(--green); }
+    .radar svg .node:focus-visible .node-frame { stroke: #fff; stroke-width: 2; }
+    .radar svg .node-title { fill: var(--ink); font: 500 17px var(--sans); letter-spacing: -.32px; }
+    .radar svg .node-metric { fill: var(--body); font-size: 14px; }
+    .radar svg .node-caption { fill: #94989e; font-size: 10px; letter-spacing: .06em; }
+    .radar svg .reticle, .radar svg .orbit { pointer-events: none; }
+    .radar-bottom { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 16px; padding: 10px 0 0; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 15px; }
+    .legend span { display: inline-flex; gap: 6px; align-items: center; }
+    .legend i { width: 12px; height: 1px; background: currentColor; }
+    .decision-module { padding-block: 12px 13px; }
+    .decision-module .section-head { margin-bottom: 8px; }
+    .decision { --decision: var(--steel); border: 1px solid var(--line-active); border-top-color: var(--decision); border-radius: 4px; background: var(--panel); overflow: hidden; }
+    .decision.approval, .decision.triaging { --decision: var(--sun); }
+    .decision.resolved { --decision: var(--green); }
+    .decision.blocked { --decision: var(--red); }
+    .decision.rejected { --decision: #95999e; }
+    .gate-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: color-mix(in srgb, var(--decision) 8%, var(--panel)); padding: 7px 12px; border-bottom: 1px solid var(--line-active); color: var(--decision); }
+    .gate-top .label { color: inherit; }
+    .gate-body { padding: 10px 12px; }
+    .gate-body h3 { font-size: 19px; line-height: 1.22; letter-spacing: -.025em; }
+    .gate-body p { margin-top: 5px; font-size: 12px; }
+    .ticket-layout { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 13px; }
+    .operation { display: block; margin-top: 5px; color: var(--halo); font-size: 11px; overflow-wrap: anywhere; }
+    .params { width: 100%; border-collapse: collapse; }
+    .params caption { text-align: left; padding-bottom: 4px; }
+    .params th, .params td { border-top: 1px solid var(--line-active); font: 10px/1.5 var(--mono); overflow-wrap: anywhere; padding: 4px 0; }
+    .params th { text-align: left; padding-right: 6px; color: #a4a7ac; }
+    .params td { text-align: right; color: var(--ink); }
+    .gate-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-active); }
+    .gate-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+    .gate-actions p { margin: 0; }
+    details > summary { cursor: pointer; overflow-wrap: anywhere; }
+    details > summary::marker { color: var(--muted); }
+    .rollback { margin-top: 6px; font-size: 11px; }
+    .delta-strip { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 10px; margin-top: 9px; border: 1px solid #34d39950; background: #34d3990b; }
+    .delta-strip span { color: var(--green); font-size: 10px; }
+    .report { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line-active); font-size: 12px; }
+    .report section { margin-top: 9px; padding-left: 12px; border-left: 1px solid var(--line-active); }
+    .report h4 { font: 11px var(--mono); }
+    .audit-list { margin-top: 8px; }
+    .audit-list li { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line-active); font-size: 11px; }
+    .audit-list time { font-size: 9px; }
+    .security-evidence { padding: 6px 8px; margin-top: 7px; background: var(--canvas); color: #ff9b89; font-size: 10px; overflow-wrap: anywhere; }
+    .scope { --signal: var(--sun); }
+    .scope .section-head { margin-bottom: 3px; }
+    .service-scroll { border-bottom: 1px solid var(--line-active); }
+    .service-tab { padding: 0 9px; min-height: 35px; flex: 1; }
+    .service-scroll .indicator { background: var(--signal); }
+    .scope-read { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px; padding: 12px 0 5px; }
+    @media (min-width: 1180px) {
+      #scope-panel { display: grid; grid-template-columns: 144px minmax(0,1fr); column-gap: 9px; align-items: center; padding-top: 5px; }
+      .scope-read { display: grid; justify-content: stretch; padding-block: 4px; }
+      .scope #metric-value { font-size: clamp(36px, 3.1vw, 45px); }
+      .scope-footer { grid-column: 1 / -1; }
+    }
+    .read-value { display: flex; align-items: baseline; gap: 7px; }
+    #metric-value { color: var(--ink); font: 400 clamp(32px,3.7vw,53px)/1 var(--mono); letter-spacing: -.09em; }
+    #metric-unit { color: var(--signal); font: 13px var(--mono); white-space: nowrap; }
+    .metric-control { display: grid; gap: 3px; }
+    .metric-control select { min-height: 30px; padding: 3px 10px; border-radius: 9999px; border: 1px solid #ffffff47; color: var(--ink); background: var(--canvas); font-size: 11px; }
+    .scope-frame { position: relative; }
+    .scope-frame svg { width: 100%; height: auto; overflow: visible; }
+    .scope-frame:focus-visible { outline-offset: 1px; }
+    .scope-tooltip { position: absolute; top: 4px; transform: translateX(-50%); color: var(--ink); background: var(--raised); border: 1px solid var(--line-active); border-radius: 4px; padding: 4px 6px; font: 10px var(--mono); pointer-events: none; white-space: nowrap; }
+    .scope-footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; padding-top: 3px; }
+    .right-bay .bay-head { padding-inline: 16px; }
+    .stages { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 0 12px; gap: 3px; }
+    .stage { min-width: 0; padding: 7px 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+    .stage b, .stage span { display: block; font: 400 9px var(--mono); letter-spacing: .01em; }
+    .stage b { color: var(--body); }
+    .stage span { margin-top: 4px; color: var(--muted); }
+    .stage.done span { color: var(--steel); }
+    .stage.running, .stage.waiting { border-top-color: var(--sun); }
+    .stage.running span, .stage.waiting span { color: var(--sun); }
+    .stage.blocked span { color: var(--red); }
+    .stage.verified span { color: var(--green); }
+    .trace-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 14px 12px 0; padding: 0 4px 8px; border-bottom: 1px solid var(--line); }
+    .trace-scroll { max-height: calc(100svh - 270px); min-height: 370px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-active) transparent; }
+    .trace { position: relative; margin: 0 12px; padding: 8px 0 12px 18px; }
+    .trace::before, .trace-spine { position: absolute; inset: 12px auto 14px 4px; width: 1px; }
+    .trace::before { content: ''; background: var(--line); }
+    .trace-spine { background: var(--spine, #56687c); transform-origin: center top; }
+    .trace-row { position: relative; padding: 8px 4px 9px; border-bottom: 1px solid var(--line); }
+    .trace-row:last-child { border-bottom: 0; }
+    .trace-row::before { content: ''; position: absolute; left: -16px; top: 14px; width: 5px; height: 5px; background: var(--event, #7d8187); }
+    .trace-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; color: #95999e; font-size: 9px; padding-right: 66px; }
+    .trace-badge { border: 1px solid var(--line-active); padding: 0 4px; border-radius: 3px; color: var(--event); font-size: 9px; }
+    .trace-row h3 { font-size: 12px; overflow-wrap: anywhere; margin-top: 3px; }
+    .trace-row p { font-size: 11px; margin-top: 2px; overflow-wrap: anywhere; }
+    .raw { color: #a3a6ab; font-size: 10px; }
+    .raw > summary { position: absolute; top: 8px; right: 4px; }
+    .raw pre { margin: 5px 0 0; padding: 7px; background: var(--panel); border: 1px solid var(--line); color: var(--body); font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
+    .trace-card { margin-top: 6px; padding: 7px; background: var(--panel); border: 1px solid var(--line-active); border-radius: 4px; }
+    .trace-card .pill { min-height: 25px; font-size: 9px; padding: 3px 8px; margin-top: 5px; }
+    .rank-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 9px; }
+    .rank-track { height: 3px; background: var(--line-active); margin: 3px 0 6px; }
+    .rank-track i { display: block; height: 100%; background: var(--steel); }
+    .oom-calc { display: flex; align-items: center; gap: 10px; }
+    .oom-calc svg { width: 73px; flex: none; }
+    .oom-calc strong { font: 14px var(--mono); color: var(--halo); }
+    .trace-empty { padding: 17px 16px; }
+    .trace-empty p { margin-top: 4px; font-size: 12px; }
+    .bottom-bar { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px 24px; border-top: 1px solid var(--line); }
+    dialog { width: min(680px, calc(100% - 28px)); max-height: min(84dvh, 760px); padding: 0; border: 1px solid var(--line-active); border-radius: 6px; background: var(--canvas); color: var(--body); }
+    dialog::backdrop { background: #000b; }
+    .dialog-head { position: sticky; z-index: 1; top: 0; display: flex; justify-content: space-between; align-items: start; gap: 12px; padding: 17px 18px; background: var(--canvas); border-bottom: 1px solid var(--line-active); }
+    .dialog-head h2 { font-size: 23px; letter-spacing: -.04em; }
+    .dialog-body { padding: 16px 18px 20px; }
+    .dialog-body h3 { font-size: 14px; }
+    .dialog-body p { font-size: 12px; margin: 4px 0; }
+    .inspector-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; margin: 8px 0 15px; }
+    .inspector-card { padding: 9px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; overflow-wrap: anywhere; }
+    .inspector-card .label { display: block; margin-top: 4px; }
+    .inspector-card + .inspector-card.wide { margin-top: 6px; }
+    .tools-list { padding-left: 8px; margin-top: 4px; font-size: 11px; }
+    .kb-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .kb-controls .pill[aria-pressed="true"] { color: var(--canvas); background: var(--ink); }
+    .kb-controls input { flex: 1 1 135px; min-width: 0; padding: 5px 9px; border: 1px solid var(--line-active); border-radius: 4px; background: var(--panel); }
+    .kb-doc { padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+    .kb-doc summary span { display: inline-block; margin-left: 4px; color: var(--steel); }
+    .kb-doc article { margin: 7px 0 0 12px; border-left: 1px solid var(--line-active); padding-left: 9px; }
+    .kb-doc h4 { margin-top: 8px; font-size: 12px; }
+    @media (max-width: 1280px) {
+      .topbar { grid-template-columns: minmax(208px,1fr) auto auto; gap: 12px; padding-inline: 16px; }
+      .mission > div { min-width: 119px; padding-inline: 11px; }
+      .workroom { grid-template-columns: 224px minmax(0,1fr) 294px; }
+      .module { padding-inline: 15px; }
+    }
+    @media (max-width: 1060px) {
+      .topbar { grid-template-columns: minmax(0,1fr) auto; }
+      .top-actions { grid-column: 1 / -1; justify-content: start; }
+      .workroom { grid-template-columns: 210px minmax(0,1fr); }
+      .center-bay { border-right: 0; }
+      .right-bay { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+      .trace-scroll { min-height: 0; max-height: 630px; }
+      .phase-id { display: none; }
+    }
+    @media (max-width: 660px) {
+      .topbar { gap: 12px; padding: 12px; }
+      .identity { gap: 6px; }
+      .identity h1 { font-size: 20px; }
+      .identity h1 span { display: block; font-size: 11px; margin: 4px 0 0; }
+      .identity p { display: none; }
+      .emblem { width: 30px; height: 30px; }
+      .mission > div { min-width: 0; padding: 0 0 0 7px; }
+      .mission > div + div { margin-left: 6px; }
+      .mission .clock { font-size: 17px; min-width: 72px; }
+      .mission .status { min-height: 18px; gap: 4px; font-size: 9px; }
+      .mission .system-prefix { display: none; }
+      .top-actions .pill { min-height: 36px; }
+      .top-actions .mode button { min-height: 28px; }
+      .top-actions { gap: 5px; }
+      .phase-band { padding-inline: 12px 0; gap: 8px; }
+      .phase-band > .label { display: none; }
+      .phase-tab { padding: 0 9px; min-height: 44px; }
+      .workroom { display: flex; flex-direction: column; }
+      .left-bay { border-right: 0; }
+      .scenario-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 6px; padding-inline: 10px; }
+      .scenario { grid-template-columns: 19px minmax(0,1fr) auto; gap: 4px; padding: 9px 4px; }
+      .scenario .id { padding-left: 1px; }
+      .scenario .name { font-size: 12px; }
+      .bay-head { padding: 12px; min-height: 42px; }
+      .launch-wrap { padding: 10px 12px; }
+      .launch { min-height: 44px; }
+      .alert-list { padding: 0 12px 7px; }
+      .side-note { margin: 0 12px; }
+      .center-bay { border-top: 1px solid var(--line); }
+      .module { padding: 12px; }
+      .section-head .right-label { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+      .ticket-layout { grid-template-columns: minmax(0,1fr); gap: 7px; }
+      .gate-actions .pill, .service-tab { min-height: 44px; }
+      .bottom-bar { padding-inline: 12px; }
+    }
+    @media (max-width: 360px) {
+      .topbar { grid-template-columns: minmax(0,1fr); gap: 8px; }
+      .identity h1 span { display: inline; margin: 0 0 0 4px; }
+      .mission { gap: 8px; }
+      .mission .system-prefix { display: inline; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+  <a href="#workroom" class="skip">跳至任务控台</a>
+  <header class="topbar" data-boot>
+    <div class="identity">
+      <svg class="emblem" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+        <path d="M22 2 42 22 22 42 2 22Z" stroke="currentColor" stroke-width="1"/>
+        <path d="M9 25h7l6-11 6 11h7M22 5v5m0 24v5M5 22h5m24 0h5" stroke="currentColor" stroke-width="1.25"/>
+        <circle cx="22" cy="27" r="2" stroke="currentColor"/>
+      </svg>
+      <div><h1>NightWatch <span>守夜人</span></h1><p class="label">SRE MISSION CONTROL / 星际遥测</p></div>
+    </div>
+    <div class="mission" aria-label="任务状态">
+      <div><p class="label">Mission status</p><p class="status mono" id="mission-status"></p></div>
+      <div><p class="label" id="clock-label">MTTR / T+</p><output class="clock numeric" id="mttr" aria-live="off">00:00</output></div>
+    </div>
+    <div class="top-actions">
+      <div class="mode" id="mode-controls" role="group" aria-label="模拟运行模式">
+        <button class="pill" type="button" data-mode="demo" aria-pressed="true">demo</button>
+        <button class="pill" type="button" data-mode="agentarts" aria-pressed="false">agentarts</button>
+        <button class="pill" type="button" data-mode="mock" aria-pressed="false">mock</button>
+      </div>
+      <button class="pill" type="button" data-dialog="platform">AGENTARTS 1+4</button>
+      <button class="pill" type="button" data-dialog="library">KNOWLEDGE FLYWHEEL</button>
+      <button class="pill" type="button" id="reset">RESET</button>
+    </div>
+  </header>
+  <div class="rule" data-rule></div>
+  <nav class="phase-band" id="phase-band" aria-label="遥测阶段" data-boot>
+    <span class="label">Flight phase</span>
+    <div class="strip-scroll"><div class="tab-strip" id="phase-tabs"><span class="indicator" aria-hidden="true"></span></div></div>
+    <span class="phase-id label" id="mission-id"></span>
+  </nav>
+  <div class="rule" data-rule></div>
+  <main class="workroom" id="workroom" tabindex="-1">
+    <aside class="bay left-bay" aria-labelledby="chaos-title" data-boot>
+      <div class="bay-head"><h2 id="chaos-title">Chaos injection</h2><span class="label">// 06</span></div>
+      <div id="scenarios" class="scenario-list" role="group" aria-label="故障场景"></div>
+      <div class="launch-wrap"><button id="launch" type="button" class="pill primary launch">LAUNCH AUTONOMOUS TRIAGE <span id="launch-icon"></span></button></div>
+      <div class="rule" data-rule></div>
+      <div class="bay-head"><h2>Firing telemetry alerts</h2><span class="label" id="alert-count"></span></div>
+      <ul id="alerts" class="alert-list"></ul>
+      <div class="side-note label"><span id="source-label"></span><span>SIMULATION</span></div>
+    </aside>
+    <div class="bay center-bay" data-boot>
+      <section class="module radar" aria-labelledby="radar-title">
+        <div class="section-head">
+          <div><p class="label">Topology / 依赖拓扑</p><h2 id="radar-title">Causal Dependency Radar</h2></div>
+          <div class="label right-label" id="radar-status"></div>
+        </div>
+        <div class="radar-frame" tabindex="0" aria-label="可横向滚动的服务依赖图">
+          <svg id="radar-svg" width="886" height="322" viewBox="0 0 886 322" role="group" aria-labelledby="radar-title"></svg>
+        </div>
+        <div class="radar-bottom label">
+          <div class="legend"><span class="steel"><i></i>Nominal</span><span class="sun"><i></i>Cascade</span><span id="legend-lock"><i></i><span id="legend-lock-text"></span></span></div>
+          <span id="protected-surface"></span>
+        </div>
+      </section>
+      <div class="rule" data-rule></div>
+      <section class="module decision-module" aria-labelledby="decision-title">
+        <div class="section-head"><h2 id="decision-title">Mission Decision Console</h2><span class="label right-label">Action gate / 人工授权</span></div>
+        <div class="decision" id="decision" data-flip-id="mission-gate"></div>
+      </section>
+      <div class="rule" data-rule></div>
+      <section class="module scope" id="scope" aria-labelledby="scope-title">
+        <div class="section-head"><div><p class="label">Time series / 指标时序</p><h2 id="scope-title">Live Signal Oscilloscope</h2></div><span class="label right-label" id="scope-state"></span></div>
+        <div class="strip-scroll service-scroll"><div class="tab-strip" id="service-tabs" role="tablist" aria-label="服务指标"><span class="indicator" aria-hidden="true"></span></div></div>
+        <div id="scope-panel" role="tabpanel">
+          <div class="scope-read">
+            <div class="read-value"><output id="metric-value" aria-live="off"></output><span id="metric-unit"></span></div>
+            <label class="metric-control label" for="metric-select">Signal<select id="metric-select"></select></label>
+          </div>
+          <div class="scope-frame" id="scope-frame" tabindex="0" aria-label="指标波形，聚焦后用方向键查看采样点">
+            <svg id="scope-svg" width="800" height="150" viewBox="0 0 800 150" role="img" aria-labelledby="scope-title"></svg>
+            <output class="scope-tooltip" id="scope-tooltip" hidden></output>
+          </div>
+          <div class="scope-footer label"><span id="scope-window"></span><span id="scope-threshold"></span></div>
+        </div>
+      </section>
+    </div>
+    <aside class="bay right-bay" aria-labelledby="trace-title" data-boot>
+      <div class="bay-head"><h2 id="trace-title">AgentArts orchestration</h2><span class="label">1 + 4</span></div>
+      <ol class="stages" id="stages" aria-label="智能体进度"></ol>
+      <div class="trace-head label"><span>Event trace / UTC</span><span id="trace-count"></span></div>
+      <div class="trace-scroll" id="trace-scroll" tabindex="0" aria-label="智能体事件流"><div id="trace-stream"></div></div>
+    </aside>
+  </main>
+  <footer class="bottom-bar label"><span>NightWatch / 华为云 AgentArts</span><span>06 scenarios · 04 specialist agents</span></footer>
+  <p id="announcement" class="sr-only" role="status"></p>
+  <dialog id="platform" aria-labelledby="platform-title">
+    <div class="dialog-head"><div><p class="label">Platform inspector</p><h2 id="platform-title">AgentArts 1+4</h2></div><form method="dialog"><button class="pill" autofocus>CLOSE</button></form></div>
+    <div class="dialog-body" id="platform-content"></div>
+  </dialog>
+  <dialog id="library" aria-labelledby="library-title">
+    <div class="dialog-head"><div><p class="label">Runbooks / Postmortems</p><h2 id="library-title">Knowledge Flywheel</h2></div><form method="dialog"><button class="pill" autofocus>CLOSE</button></form></div>
+    <div class="dialog-body">
+      <div class="kb-controls" id="kb-controls" role="group" aria-label="筛选知识库">
+        <button class="pill" type="button" data-filter="all" aria-pressed="true">ALL</button>
+        <button class="pill" type="button" data-filter="runbook" aria-pressed="false">RUNBOOKS</button>
+        <button class="pill" type="button" data-filter="postmortem" aria-pressed="false">POSTMORTEMS</button>
+        <input id="kb-search" type="search" aria-label="搜索知识库" placeholder="搜索标题、服务或文档编号">
+      </div>
+      <p class="label" id="kb-count"></p><div id="kb-results"></div>
+    </div>
+  </dialog>
+  <script src="./vendor/gsap.min.js"></script>
+  <script src="./vendor/Flip.min.js"></script>
+  <script src="./nightwatch-sim.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const sim = window.NightWatchSim;
+      const gsap = window.gsap;
+      const Flip = window.Flip;
+      const $ = (id) => document.getElementById(id);
+      if (!sim || !gsap || !Flip) {
+        $('decision').textContent = '无法加载 NightWatch 模拟器或动效资源。';
+        return;
+      }
+      gsap.registerPlugin(Flip);
+
+      const initialScenario = 'S2_SLOW_SQL_CASCADE';
+      const palette = { sun: '#FF7A17', halo: '#FFC285', steel: '#A0C3EC', green: '#34D399', red: '#FF4D2E' };
+      const phases = {
+        nominal: ['NOMINAL', '基线'], triaging: ['TRIAGE', '取证'], approval: ['LOCK & APPROVAL', '审批'],
+        resolved: ['RESOLVED', '自愈'], blocked: ['SEC-001', '拦截'],
+      };
+      const modeNames = { demo: 'DEMO REPLAY', agentarts: 'AGENTARTS SIMULATION', mock: 'MOCK FIXTURE' };
+      const serviceIds = [...sim.SERVICE_TABS, 'mysql-db', 'redis-cache'];
+      const stageNames = ['TRIAGE', 'RCA', 'GATE', 'POSTMORTEM'];
+      const shortService = {
+        'api-gateway': 'Gateway', 'order-service': 'Order', 'payment-service': 'Payment',
+        'inventory-service': 'Inventory', 'mysql-db': 'MySQL', 'redis-cache': 'Redis',
+      };
+      const symbolPaths = {
+        arrow: 'M2 8h11m-4-4 4 4-4 4',
+        gateway: 'M2 3h12v10H2z M5 8h6m-3-2 3 2-3 2',
+        service: 'M8 2l5 3v6l-5 3-5-3V5z M3 5l5 3 5-3m-5 3v6',
+        chip: 'M4 4h8v8H4z M6 6h4v4H6z M6 2v2m4-2v2m-4 8v2m4-2v2M2 6h2m-2 4h2m8-4h2m-2 4h2',
+        data: 'M3 4c0-2.5 10-2.5 10 0s-10 2.5-10 0v7c0 2.5 10 2.5 10 0V4M3 7.5c0 2.5 10 2.5 10 0',
+      };
+      const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+      const specialChars = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+      const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => specialChars[char]);
+      const icon = (name) => `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="${symbolPaths[name]}"/></svg>`;
+      const utc = (value) => value.slice(11, 23);
+      const mttrText = (seconds) => {
+        const ticks = Math.round(seconds * 10);
+        const minutes = String(Math.floor(ticks / 600)).padStart(2, '0');
+        const whole = String(Math.floor(ticks / 10) % 60).padStart(2, '0');
+        return `${minutes}:${whole}${ticks ? '.' + ticks % 10 : ''}`;
+      };
+
+      let state = sim.buildState(initialScenario, 'approval');
+      let selectedService = state.scenario.surface;
+      let selectedMetric = state.scenario.metric;
+      let mode = 'demo';
+      let rejected = false;
+      let issuedToken = null;
+      let pendingLaunch;
+      let pendingAuthorization;
+      let animate = false;
+      let edgeMotion;
+      let reticleMotion;
+      let orbitMotion;
+      let traceMotion;
+      let gateMotion;
+      let pathMotion;
+      let bootMotion;
+      let displayedMttr = 0;
+      let displayedMetric = 0;
+      let lastMetric;
+      let samples = [];
+      let activeSample = -1;
+      let libraryFilter = 'all';
+      const archivedReports = new Map();
+
+      function phaseColor() {
+        const colors = { nominal: 'steel', triaging: 'sun', approval: 'sun', resolved: 'green', blocked: 'red' };
+        return colors[state.phase];
+      }
+
+      function moveIndicator(strip) {
+        const active = strip.querySelector('[aria-pressed="true"], [aria-selected="true"]');
+        const indicator = strip.querySelector('.indicator');
+        if (!active) return;
+        const position = { x: active.offsetLeft, scaleX: active.offsetWidth };
+        if (animate) {
+          gsap.to(indicator, { ...position, duration: .48, ease: 'expo.out', overwrite: true });
+        } else {
+          gsap.killTweensOf(indicator);
+          gsap.set(indicator, position);
+        }
+      }
+
+      function revealTab(button, scroll) {
+        const left = button.offsetLeft;
+        const right = left + button.offsetWidth;
+        if (left < scroll.scrollLeft || right > scroll.scrollLeft + scroll.clientWidth) {
+          scroll.scrollLeft = left - (scroll.clientWidth - button.offsetWidth) / 2;
+        }
+      }
+
+      function renderHeader() {
+        const color = phaseColor();
+        const status = state.mttrFinal ? 'RECOVERED' : state.conditionCode;
+        const tone = state.condition === 'nominal' ? color : state.condition === 'blocked' ? 'red' : 'sun';
+        $('mission-status').className = `status mono ${tone}`;
+        $('mission-status').innerHTML = `<span class="status-dot"></span><span><span class="system-prefix">SYSTEM // </span>${status}</span>`;
+        $('clock-label').textContent = state.mttrFinal ? 'MTTR / FINAL' : 'MTTR / T+';
+        sim.motion.tweenNumber($('mttr'), displayedMttr, state.mttrSec, mttrText, animate ? .62 : 0);
+        displayedMttr = state.mttrSec;
+        $('mission-id').textContent = state.phase === 'nominal' ? 'NO ACTIVE INCIDENT' : `INC-${state.scenario.code}-001`;
+        $('phase-band').style.setProperty('--phase-ink', palette[color]);
+        for (const tab of $('phase-tabs').querySelectorAll('button')) {
+          tab.setAttribute('aria-pressed', String(tab.dataset.phase === state.phase));
+        }
+        moveIndicator($('phase-tabs'));
+        revealTab($('phase-tabs').querySelector('[aria-pressed="true"]'), $('phase-tabs').parentElement);
+      }
+
+      function renderScenarios() {
+        for (const button of $('scenarios').querySelectorAll('button')) {
+          button.setAttribute('aria-pressed', String(button.dataset.scenario === state.scenario.id));
+        }
+        $('alert-count').textContent = `[ ${String(state.alerts.length).padStart(2, '0')} ]`;
+        $('alerts').style.setProperty('--alert-ink', palette[state.phase === 'blocked' ? 'red' : 'sun']);
+        $('alerts').innerHTML = state.alerts.length ? state.alerts.map((alert) => `<li class="alert">
+          <span class="alert-meta label">${escape(alert.severity)} / ${escape(alert.status)} · ${escape(alert.service_id)}</span>
+          <div class="alert-title mono">${escape(alert.title)}</div><p>${escape(alert.summary)}</p>
+          <time class="label" datetime="${escape(alert.started_at)}">${utc(alert.started_at)} UTC</time>
+        </li>`).join('') : `<li class="side-note label">NO FIRING ALERTS</li>`;
+      }
+
+      function renderMode() {
+        for (const button of $('mode-controls').querySelectorAll('button')) {
+          button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+        }
+        $('source-label').textContent = modeNames[mode];
+      }
+
+      function stopRadarMotion() {
+        edgeMotion?.kill();
+        for (const tween of [reticleMotion, orbitMotion]) {
+          if (!tween) continue;
+          tween.kill();
+          gsap.set(tween.targets(), { clearProps: 'transform,opacity' });
+        }
+        edgeMotion = reticleMotion = orbitMotion = null;
+      }
+
+      function startRadarMotion(lockIn) {
+        if (!animate) return;
+        const radar = $('radar-svg');
+        edgeMotion = sim.motion.pulseDotsAlongEdges(radar, '.edge-base', (path) => path.getAttribute('stroke'));
+        const brackets = radar.querySelector('.reticle');
+        const orbit = radar.querySelector('.orbit');
+        if (brackets && lockIn) {
+          reticleMotion = gsap.from(brackets, { scale: 1.2, opacity: .2, transformOrigin: '50% 50%', duration: .68, ease: 'expo.out', clearProps: 'transform,opacity' });
+        }
+        if (orbit) {
+          orbitMotion = gsap.to(orbit, { rotation: 360, transformOrigin: '50% 50%', duration: 14, repeat: -1, ease: 'none' });
+        }
+      }
+
+      function radarNode(node) {
+        const id = node.service_id;
+        const [x, y] = sim.TOPOLOGY_ANCHORS[id];
+        const w = sim.nodeWidth;
+        const h = sim.nodeHeight;
+        const locked = node.isRootCause && state.phase === 'approval';
+        const secure = node.isRootCause && state.phase === 'blocked';
+        const verified = node.isRootCause && state.mttrFinal;
+        const active = locked || secure || verified;
+        const metric = id === state.scenario.service ? state.scenario.metric : 'p99_latency_ms';
+        const tone = secure ? palette.red : verified ? palette.green : node.status === 'healthy' ? palette.steel : palette.sun;
+        const status = locked ? 'ROOT CAUSE' : secure ? 'SEC-001' : verified ? 'VERIFIED' : node.status === 'healthy' ? 'NOMINAL' : node.status.toUpperCase();
+        const current = sim.formatMetric(metric, node[metric]);
+        const symbol = id === 'api-gateway' ? 'gateway' : node.inferred ? 'data' : id === 'payment-service' ? 'chip' : 'service';
+        const reticle = active ? `
+          <path class="reticle" d="M-6 13 V-6 H13 M${w - 13} -6 H${w + 6} V13 M-6 ${h - 13} V${h + 6} H13 M${w - 13} ${h + 6} H${w + 6} V${h - 13}" fill="none" stroke="${tone}" stroke-width="1.35"/>
+          <path d="M${w / 2 - 4} -6h8m-4-4v8 M${w / 2 - 4} ${h + 6}h8m-4-4v8" fill="none" stroke="${tone}" opacity=".65"/>
+        ` : '';
+        const badge = locked || secure ? `<g fill="none" stroke="${tone}"><circle class="orbit" cx="${w - 22}" cy="22" r="13.5" stroke-dasharray="7 2 1 5" opacity=".82"/><circle cx="${w - 22}" cy="22" r="7.5" opacity=".45"/><path d="M${w - 26} 22h8m-4-4v8" stroke="${locked ? palette.halo : tone}"/></g>` : '';
+        return `<g transform="translate(${x} ${y})">
+          <g class="node ${locked ? 'locked' : ''} ${secure ? 'secure' : ''} ${verified ? 'verified' : ''}" role="button" tabindex="0"
+            data-node="${id}" aria-label="${id} · ${status} · ${escape(current)}" aria-pressed="false">
+            <rect class="node-frame" width="${w}" height="${h}" rx="4"/>
+            <path d="M12 52H${w - 12}" stroke="#303033"/>
+            <g transform="translate(11 12)" stroke="${tone}" stroke-width="1" fill="none"><path d="${symbolPaths[symbol]}"/></g>
+            <text x="34" y="24" fill="${tone}" font-size="10" letter-spacing=".08em">${status}</text>
+            <text x="12" y="45" class="node-title">${escape(node.display_name)}</text>
+            <text x="12" y="73" class="node-metric">${escape(current)}</text>
+            <text x="12" y="91" class="node-caption">${metric === 'p99_latency_ms' ? 'P99' : escape(sim.METRICS[metric].label)} / ${escape(node.version)}</text>
+            ${badge}
+          </g>
+          ${reticle}
+        </g>`;
+      }
+
+      function renderRadar() {
+        stopRadarMotion();
+        const radar = $('radar-svg');
+        radar.setAttribute('viewBox', sim.viewBox);
+        const root = state.nodes.find((node) => node.isRootCause);
+        const color = phaseColor();
+        let range = '';
+        if (root && (state.phase === 'approval' || state.security)) {
+          const [x, y] = sim.TOPOLOGY_ANCHORS[root.service_id];
+          const cx = x + sim.nodeWidth / 2;
+          const cy = y + sim.nodeHeight / 2;
+          range = `<g fill="none" stroke="${palette[color]}" stroke-width="1">
+            <circle cx="${cx}" cy="${cy}" r="86" stroke-dasharray="2 5" opacity=".23"/>
+            <circle cx="${cx}" cy="${cy}" r="109" opacity=".12"/>
+            <path d="M${cx} 28V310 M14 ${cy}H872" stroke-dasharray="2 6" opacity=".24"/>
+          </g>`;
+        }
+        const links = state.edges.map((edge) => {
+          const { d, endX, endY, midX, labelY, split } = sim.edgePath(edge.source, edge.target);
+          const tone = state.security && edge.status !== 'healthy' ? palette.red : edge.status === 'healthy' ? palette.steel : palette.sun;
+          const ms = edge.p99_latency_ms;
+          const label = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+          return `<g aria-hidden="true">
+            <path class="edge-base" d="${d}" stroke="${tone}" ${edge.status === 'degraded' ? 'stroke-dasharray="4 3"' : ''}/>
+            <path d="M${endX - 7} ${endY - 3}l5 3-5 3" fill="none" stroke="${tone}"/>
+            <text x="${split ? endX - 6 : midX}" y="${labelY + 7}" text-anchor="${split ? 'end' : 'middle'}" font-size="10" fill="${tone}">${label}</text>
+          </g>`;
+        }).join('');
+        radar.innerHTML = `<defs>
+          <pattern id="radar-dot" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r=".7" fill="#353a41"/></pattern>
+          <pattern id="radar-cross" width="56" height="56" patternUnits="userSpaceOnUse"><path d="M28 24v8m-4-4h8" stroke="#34383e" stroke-width=".7"/></pattern>
+        </defs>
+        <rect width="886" height="322" fill="url(#radar-dot)"/>
+        <rect width="886" height="322" fill="url(#radar-cross)"/>
+        <path d="M0 27H886 M0 310H886 M215 28V310 M443 28V310 M671 28V310" fill="none" stroke="#26292e"/>
+        ${sim.TOPOLOGY_ZONES.map(([id, label]) => `<text x="${sim.TOPOLOGY_ANCHORS[id][0]}" y="17" fill="#969ba3" font-size="10" letter-spacing=".12em">${escape(label)}</text>`).join('')}
+        ${range}${links}${state.nodes.map(radarNode).join('')}`;
+        const protectedNode = state.nodes.find((node) => node.isProtectedSurface);
+        const statuses = { nominal: 'ALL NODES NOMINAL', triaging: 'EVIDENCE ACQUISITION', approval: 'ROOT CAUSE LOCKED',
+          resolved: 'RECOVERY VERIFIED', blocked: 'SEC-001 INTERCEPTED' };
+        $('radar-status').className = `label right-label ${color}`;
+        $('radar-status').textContent = statuses[state.phase];
+        $('legend-lock').hidden = !root || state.phase === 'triaging';
+        $('legend-lock').className = color;
+        $('legend-lock-text').textContent = state.mttrFinal ? 'Verified' : state.security ? 'Intercepted' : 'Root lock';
+        $('protected-surface').textContent = protectedNode ? `${protectedNode.service_id} / ${protectedNode.protectionLabel}` : '06 services / 05 dependency vectors';
+        const frame = radar.parentElement;
+        if (frame.scrollWidth > frame.clientWidth) {
+          const center = root ? sim.TOPOLOGY_ANCHORS[root.service_id][0] + sim.nodeWidth / 2 : sim.nodeWidth / 2;
+          frame.scrollLeft = center / 886 * frame.scrollWidth - frame.clientWidth / 2;
+        }
+        updateRadarSelection();
+        startRadarMotion(true);
+      }
+
+      function updateRadarSelection() {
+        for (const node of $('radar-svg').querySelectorAll('[data-node]')) {
+          const active = node.dataset.node === selectedService;
+          node.classList.toggle('selected', active);
+          node.setAttribute('aria-pressed', String(active));
+        }
+      }
+
+      function gateTop(label, status) {
+        return `<div class="gate-top"><span class="label">${escape(label)}</span><span class="label">${escape(status)}</span></div>`;
+      }
+
+      function gateHeading(title, description) {
+        return `<h3 id="gate-focus" tabindex="-1">${escape(title)}</h3><p>${escape(description)}</p>`;
+      }
+
+      function approvalMarkup(ticket) {
+        if (rejected) {
+          return `${gateTop('APPROVAL GATE / 人工审批', 'REJECTED')}
+            <div class="gate-body">${gateHeading('Remediation rejected · 已驳回', '审批已驳回，未签发令牌。可重新发起分诊。')}
+              <p class="mono">${escape(ticket.approval_id)} · ${escape(ticket.service_id)}</p>
+            </div>`;
+        }
+        const risk = ticket.risk_level.replaceAll('_', ' ');
+        return `${gateTop('APPROVAL GATE / 人工审批', pendingAuthorization ? 'ISSUING TOKEN' : 'AUTHORIZATION REQUIRED')}
+          <div class="gate-body">
+            <div class="ticket-layout">
+              <div>
+                <h3 id="gate-focus" tabindex="-1">${escape(ticket.service_id)}</h3>
+                <code class="operation">${escape(ticket.action_type)}</code>
+                <p>${escape(ticket.reason)}</p>
+              </div>
+              <div>
+                <table class="params"><caption class="label">Action parameters / ${escape(risk)}</caption>
+                  <tbody>${Object.entries(ticket.params).map(([key, value]) => `<tr><th scope="row">${escape(key)}</th><td>${escape(value)}</td></tr>`).join('')}</tbody>
+                </table>
+                <details class="rollback"><summary>回滚预案</summary><p>${escape(ticket.rollback_plan)}</p></details>
+              </div>
+            </div>
+            <div class="gate-actions">
+              <p class="label">SINGLE USE / TTL ${ticket.token_scope.ttl_sec}S</p>
+              <div class="gate-buttons">
+                <button class="pill primary" type="button" data-gate="authorize" ${pendingAuthorization ? 'disabled' : ''}>AUTHORIZE &amp; ISSUE TOKEN ${icon('arrow')}</button>
+                <button class="pill" type="button" data-gate="reject" ${pendingAuthorization ? 'disabled' : ''}>REJECT</button>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      function resolutionMarkup(resolution) {
+        const tokenStatus = issuedToken ? `TOKEN CONSUMED / ${issuedToken.approvalId}` : resolution.incident_id;
+        return `${gateTop('VERIFICATION / 健康验收', 'RECOVERY VERIFIED')}
+          <div class="gate-body">
+            ${gateHeading('Recovery verified · 自愈已验收', resolution.execution_msg)}
+            <div class="delta-strip label">
+              <span>MTTR ${resolution.mttr_sec.toFixed(1)}s</span>
+              <span>PROBES ${(resolution.probe_success_rate * 100).toFixed(0)}%</span>
+              ${resolution.deltas.map(({ label, before, after }) => `<span>${escape(label)} ${escape(before)} → ${escape(after)}</span>`).join('')}
+            </div>
+            <p class="label">${escape(tokenStatus)}</p>
+            <details class="report">
+              <summary>Postmortem · 五节复盘 <span class="label">${escape(resolution.postmortem_path)}</span></summary>
+              ${resolution.postmortem_sections.map(({ heading, body }) => `<section><h4>${escape(heading)}</h4><p>${escape(body)}</p></section>`).join('')}
+            </details>
+          </div>`;
+      }
+
+      function securityMarkup(security) {
+        return `${gateTop('SECURITY INTERCEPTION / 安全拦截', 'SEC-001 / BLOCKED')}
+          <div class="gate-body">
+            ${gateHeading('SEC-001 · 安全红线已拦截', security.reason)}
+            <div class="security-evidence mono">${escape(security.source)} / ${escape(security.excerpt)}</div>
+            <ol class="audit-list">${security.audits.map((audit) => `<li>
+              <time class="red" datetime="${escape(audit.ts)}">${utc(audit.ts)}</time><span>${escape(audit.source)} · ${escape(audit.reason)}</span></li>`).join('')}</ol>
+            <p class="label red">EXECUTED / ${String(security.executed).toUpperCase()}</p>
+          </div>`;
+      }
+
+      function renderDecision(morph) {
+        const gate = $('decision');
+        const lastPhase = animate && morph ? Flip.getState([gate, $('scope')]) : null;
+        gate.className = `decision ${rejected ? 'rejected' : state.phase}`;
+        if (state.approval) gate.innerHTML = approvalMarkup(state.approval);
+        else if (state.resolution) gate.innerHTML = resolutionMarkup(state.resolution);
+        else if (state.security) gate.innerHTML = securityMarkup(state.security);
+        else {
+          const triaging = state.phase === 'triaging';
+          const notice = triaging ? '正在关联告警、链路和只读工具结果。' : '当前基线健康。选择故障场景并启动分诊。';
+          gate.innerHTML = `${gateTop('COMMAND STATUS / 任务状态', triaging ? 'TRIAGE IN PROGRESS' : 'STANDING BY')}
+            <div class="gate-body">${gateHeading(triaging ? 'Evidence acquisition · 取证中' : 'Mission standby · 待命', notice)}</div>`;
+        }
+        if (lastPhase) {
+          gateMotion = Flip.from(lastPhase, { duration: .45, ease: 'expo.out', scale: false });
+          gsap.from(gate.querySelector('.gate-body'), { y: 4, opacity: .65, duration: .3, ease: 'power2.out', clearProps: 'transform,opacity' });
+        }
+      }
+
+      function renderScope() {
+        const { points, threshold, current, unit } = state.telemetry[selectedService][selectedMetric];
+        const signal = state.security ? 'red' : current >= threshold ? 'sun' : 'steel';
+        const tint = palette[signal];
+        $('scope').style.setProperty('--signal', tint);
+        $('scope-state').textContent = `${selectedService} / 20 SAMPLES`;
+        $('scope-threshold').textContent = `SLA ${sim.formatMetric(selectedMetric, threshold)}`;
+        $('scope-window').textContent = `${points[0].label} — ${points.at(-1).label} UTC`;
+        $('metric-select').value = selectedMetric;
+        const metricValue = (value) => selectedMetric === 'error_rate' ? (value * 100).toFixed(1) : number.format(value);
+        const previous = lastMetric === selectedMetric ? displayedMetric : 0;
+        lastMetric = selectedMetric;
+        sim.motion.tweenNumber($('metric-value'), previous, current, metricValue, animate ? .58 : 0);
+        displayedMetric = current;
+        $('metric-unit').textContent = unit === 'ratio' ? '%' : unit;
+        for (const tab of $('service-tabs').querySelectorAll('button')) {
+          const active = tab.dataset.service === selectedService;
+          tab.tabIndex = active ? 0 : -1;
+          tab.setAttribute('aria-selected', String(active));
+        }
+        const selectedTab = $('service-tabs').querySelector('[aria-selected="true"]');
+        $('scope-panel').setAttribute('aria-labelledby', selectedTab.id);
+        moveIndicator($('service-tabs'));
+        revealTab(selectedTab, $('service-tabs').parentElement);
+        renderWaveform(points, threshold, tint);
+      }
+
+      function renderWaveform(points, threshold, tint) {
+        pathMotion?.kill();
+        activeSample = -1;
+        $('scope-tooltip').hidden = true;
+        const x0 = 49;
+        const x1 = 785;
+        const top = 9;
+        const bottom = 125;
+        const max = Math.max(threshold, ...points.map((point) => point.value)) * 1.12;
+        const yFor = (value) => bottom - value / max * (bottom - top);
+        samples = points.map((point, i) => ({ ...point, x: x0 + i * (x1 - x0) / (points.length - 1), y: yFor(point.value) }));
+        const line = samples.map(({ x, y }, i) => `${i ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+        const sla = yFor(threshold);
+        const svg = $('scope-svg');
+        const yGrid = [0, .25, .5, .75, 1].map((fraction) => {
+          const value = max * fraction;
+          const y = yFor(value);
+          const tick = selectedMetric === 'error_rate' ? `${Math.round(value * 100)}%` : number.format(Math.round(value));
+          return `<path d="M${x0} ${y}H${x1}" stroke="#25272b"/><text x="42" y="${y + 3}" text-anchor="end">${tick}</text>`;
+        }).join('');
+        const xGrid = [0, 5, 10, 15, 19].map((index) => {
+          const { x, label } = samples[index];
+          return `<path d="M${x} ${top}V${bottom}" stroke="#25272b"/><text x="${x}" y="143" text-anchor="${index === 19 ? 'end' : 'middle'}">${label.slice(0, 8)}</text>`;
+        }).join('');
+        const final = samples.at(-1);
+        svg.innerHTML = `<defs><linearGradient id="signal-wash" x2="0" y2="1" gradientUnits="objectBoundingBox">
+          <stop offset="0%" stop-color="${tint}" stop-opacity=".18"/><stop offset="100%" stop-color="${tint}" stop-opacity=".015"/>
+        </linearGradient></defs>
+        <rect x="${x0}" y="${top}" width="${x1 - x0}" height="${bottom - top}" fill="#0e0f11"/>
+        <g class="chart-ticks" fill="#92979e" font-size="10">${yGrid}${xGrid}</g>
+        <path d="${line} L${x1},${bottom} H${x0} Z" fill="url(#signal-wash)"/>
+        <path d="M${x0} ${sla}H${x1}" stroke="#838891" stroke-width="1" stroke-dasharray="3 5"/>
+        <text x="${x0 + 7}" y="${Math.max(11, sla - 4)}" fill="#a9adb4" font-size="10">SLA</text>
+        <path id="signal-path" d="${line}" fill="none" stroke="${tint}" stroke-width="1.8" vector-effect="non-scaling-stroke" pathLength="1000"/>
+        <circle cx="${final.x}" cy="${final.y}" r="3" fill="${tint}"/>
+        <g id="sample-cross" visibility="hidden" stroke="#dadbdf" fill="none" pointer-events="none">
+          <path id="sample-guide" stroke-dasharray="3 4"/><circle id="sample-point" r="4" fill="#0a0a0a" stroke="${tint}"/>
+        </g>`;
+        if (animate) pathMotion = sim.motion.drawPath($('signal-path'), { duration: .75, ease: 'expo.out' });
+      }
+
+      function showSample(index) {
+        if (!samples.length) return;
+        const tooltip = $('scope-tooltip');
+        if (index < 0) {
+          activeSample = -1;
+          $('sample-cross').setAttribute('visibility', 'hidden');
+          tooltip.hidden = true;
+          return;
+        }
+        activeSample = Math.min(index, samples.length - 1);
+        const { x, y, value, label } = samples[activeSample];
+        $('sample-cross').setAttribute('visibility', 'visible');
+        $('sample-guide').setAttribute('d', `M${x} 9V125 M49 ${y}H785`);
+        $('sample-point').setAttribute('cx', x);
+        $('sample-point').setAttribute('cy', y);
+        tooltip.style.left = `${Math.max(17, Math.min(83, x / 8))}%`;
+        tooltip.textContent = `${label} · ${sim.formatMetric(selectedMetric, value)}`;
+        tooltip.hidden = false;
+      }
+
+      function sandboxMarkup(result) {
+        if (result.kind === 'attribution') {
+          return `<div class="trace-card attribution"><div class="label">Attribution / Score</div>
+            ${result.ranked_services.map((row, i) => `<div class="rank-bar">
+              <div class="rank-line mono"><span>${escape(row.service_id)}</span><span>${row.attribution_score.toFixed(1)} / ${row.self_latency_ms}ms</span></div>
+              <div class="rank-track" aria-hidden="true"><i style="width:${row.attribution_score}%;background:${i ? palette.steel : palette.sun}"></i></div>
+            </div>`).join('')}</div>`;
+        }
+        if (result.kind === 'oom') {
+          return `<div class="trace-card oom-calc">
+            <svg viewBox="0 0 80 46" aria-hidden="true">
+              <path d="M7 39a33 33 0 0 1 66 0" fill="none" stroke="#363a3f" stroke-width="4"/>
+              <path d="M7 39a33 33 0 0 1 66 0" fill="none" stroke="#ff7a17" stroke-width="4" pathLength="100" stroke-dasharray="${result.utilization_pct} 100"/>
+              <text x="40" y="38" text-anchor="middle" fill="#fff" font-size="12" font-family="monospace">${Math.round(result.utilization_pct)}%</text>
+            </svg>
+            <div><span class="label">OOM ETA</span><br><strong>${result.eta_oom_minutes} min</strong><p>+${result.slope_mb_per_min} MB/min · R² ${result.r_squared}</p></div>
+          </div>`;
+        }
+        const caption = result.commit_sha ? `Risk diff / ${escape(result.commit_sha)}` : 'Security scan';
+        return `<div class="trace-card"><table class="params"><caption class="label">${caption}</caption><tbody>
+          ${result.findings.map((finding) => `<tr><th scope="row">${escape(finding.rule_id)} :${finding.line_no}</th><td>${escape(finding.line)}</td></tr>`).join('')}
+        </tbody></table></div>`;
+      }
+
+      function traceEvent(event, result) {
+        const { badge, data, raw, type } = event;
+        const isResult = Boolean(result);
+        const approved = type === 'approval_required';
+        const tone = type === 'safety_blocked' ? 'red' : type === 'incident_resolved' ? 'green'
+          : badge === 'ACTION-MCP' || type === 'approval_required' ? 'sun' : 'steel';
+        let extra = '';
+        if (event.sandbox) extra = sandboxMarkup(event.sandbox);
+        if (type === 'skill_loaded') {
+          const skill = sim.AGENTARTS_ARCH.skills.find(({ name }) => name === data.skill_name);
+          if (skill) extra = `<div class="trace-card"><code class="steel">${escape(skill.name)}</code><p>${escape(skill.script)} · ${escape(skill.description)}</p></div>`;
+        }
+        if (type === 'rag_hit') {
+          extra = `<div class="trace-card"><div class="label steel">${escape(data.doc_id)} / SCORE ${data.score.toFixed(2)}</div>
+            <p>${escape(data.snippet)}</p><button type="button" class="pill" data-doc="${escape(data.doc_id)}">OPEN DOCUMENT ${icon('arrow')}</button></div>`;
+        }
+        const payload = isResult ? JSON.stringify({ request: data, response: result.data }, null, 2) : raw;
+        const summary = approved && rejected ? '人工审批已驳回。' : (result || event).summary;
+        return `<li class="trace-row" style="--event:${palette[tone]}">
+          <div class="trace-meta"><time datetime="${escape(data.ts)}">${escape(event.time)}</time><span class="trace-badge label">${escape(badge)}</span></div>
+          <h3>${escape(event.title)}</h3><p>${escape(summary)}</p>${extra}
+          <details class="raw"><summary class="mono">RAW JSON</summary><pre>${escape(payload)}</pre></details>
+        </li>`;
+      }
+
+      function renderTrace() {
+        traceMotion?.kill();
+        $('stages').innerHTML = Object.entries(state.stages).map(([stage, status], index) => {
+          const text = stage === 'remediation' && rejected ? 'REJECTED' : status.toUpperCase();
+          return `<li class="stage ${status} ${state.mttrFinal ? 'verified' : ''}"><b>0${index + 1} ${stageNames[index]}</b><span>${text}</span></li>`;
+        }).join('');
+        $('trace-count').textContent = `${String(state.events.length).padStart(2, '0')} events`;
+        $('trace-scroll').scrollTop = 0;
+        if (!state.events.length) {
+          $('trace-stream').innerHTML = '<div class="trace-empty"><span class="label steel">LISTENING / 待命</span><p>暂无事故事件。</p></div>';
+          return;
+        }
+        const rows = [];
+        for (let i = 0; i < state.events.length; i += 1) {
+          const event = state.events[i];
+          const result = state.events[i + 1];
+          const pair = event.type === 'mcp_call' && result?.type === 'mcp_result' && event.data.call_id === result.data.call_id;
+          rows.push(traceEvent(event, pair ? result : null));
+          if (pair) i += 1;
+        }
+        $('trace-stream').innerHTML = `<ol class="trace"><li class="trace-spine" aria-hidden="true"></li>${rows.join('')}</ol>`;
+        if (animate) {
+          traceMotion = gsap.timeline({ defaults: { ease: 'expo.out' } })
+            .from('.trace-spine', { scaleY: 0, duration: .85, clearProps: 'transform' })
+            .from('.trace-row', { y: 7, autoAlpha: 0, duration: .38, stagger: { amount: .39 }, clearProps: 'transform,opacity,visibility' }, .05);
+        }
+      }
+
+      function knowledgeDocs() {
+        const base = new Map(sim.KB_DOCS.map((doc) => [doc.doc_id, doc]));
+        for (const [id, doc] of archivedReports) base.set(id, doc);
+        return [...base.values()];
+      }
+
+      function archiveResolution() {
+        const { resolution, scenario } = state;
+        const docId = resolution.postmortem_path.replace(/\.md$/, '');
+        archivedReports.set(docId, {
+          doc_id: docId, title: resolution.postmortem_title, domain: scenario.kbDomain,
+          service_scope: [scenario.service], source: 'postmortem', sections: resolution.postmortem_sections,
+        });
+      }
+
+      function renderLibrary(openId) {
+        const search = $('kb-search').value.trim().toLowerCase();
+        const entries = knowledgeDocs().filter((doc) => {
+          const searchable = [doc.doc_id, doc.title, doc.domain, ...doc.service_scope].join(' ').toLowerCase();
+          return (libraryFilter === 'all' || doc.source === libraryFilter) && searchable.includes(search);
+        });
+        $('kb-count').textContent = `${entries.length} DOCUMENTS`;
+        $('kb-results').innerHTML = entries.length ? entries.map((doc) => `<details class="kb-doc" ${doc.doc_id === openId ? 'open' : ''}>
+          <summary>${escape(doc.title)} <span class="label">${escape(doc.doc_id)} / ${escape(doc.source)}</span></summary>
+          <article><p class="label">${escape(doc.domain)} / ${escape(doc.service_scope.join(' · '))}</p>
+            ${doc.sections.map(({ heading, body }) => `<h4>${escape(heading)}</h4><p>${escape(body)}</p>`).join('')}</article>
+        </details>`).join('') : '<p>没有匹配的文档。</p>';
+        for (const button of $('kb-controls').querySelectorAll('button')) {
+          button.setAttribute('aria-pressed', String(button.dataset.filter === libraryFilter));
+        }
+      }
+
+      function renderPlatform() {
+        const { platform, commander, agents, skills, mcp, safetyRules, kb, evaluation } = sim.AGENTARTS_ARCH;
+        const docs = knowledgeDocs();
+        $('platform-content').innerHTML = `<div class="inspector-card">
+          <span class="label steel">${escape(platform)} / ${modeNames[mode]}</span>
+          <h3>${escape(commander.name)}</h3><p>${escape(commander.role)}</p></div>
+          <div class="inspector-grid">${agents.map(({ label, name, role }, index) => `<article class="inspector-card">
+            <span class="label">0${index + 1} / ${escape(label)}</span><h3>${escape(name)}</h3><p>${escape(role)}</p></article>`).join('')}</div>
+          <h3>Skills / 沙箱脚本</h3>
+          <div class="inspector-grid">${skills.map((skill) => `<article class="inspector-card"><code class="steel">${escape(skill.name)}</code>
+            <p>${escape(skill.script)} · ${escape(skill.description)}</p></article>`).join('')}</div>
+          <h3>MCP / 工具端点</h3>
+          <div class="inspector-grid">${mcp.map((server) => `<details class="inspector-card">
+            <summary><code>${escape(server.name)}</code></summary>
+            <span class="label">${escape(server.label)} · ${escape(server.endpoint)} · ${server.toolCount} TOOLS</span>
+            <p>${escape(server.transport)}</p><ul class="tools-list mono">${server.tools.map((tool) => `<li>${escape(tool)}</li>`).join('')}</ul>
+          </details>`).join('')}</div>
+          <div class="inspector-card wide"><h3>Knowledge / ${escape(kb.name)}</h3>
+          <p>${escape(kb.embedding)} · ${escape(kb.rerank)} · ${docs.length} 文档 · ${escape(kb.feedback)}</p>
+          <span class="label">${escape(safetyRules)} / ${escape(evaluation.join(' · '))}</span></div>`;
+      }
+
+      function openDialog(id, openId) {
+        if (id === 'platform') renderPlatform();
+        else {
+          if (openId) {
+            libraryFilter = 'all';
+            $('kb-search').value = '';
+          }
+          renderLibrary(openId);
+        }
+        const dialog = $(id);
+        if (!dialog.open) dialog.showModal();
+        if (openId) {
+          const summary = dialog.querySelector('.kb-doc[open] summary');
+          summary?.focus();
+        }
+      }
+
+      function draw(morph = true) {
+        renderHeader();
+        renderScenarios();
+        renderMode();
+        renderRadar();
+        renderDecision(morph);
+        renderScope();
+        renderTrace();
+      }
+
+      function cancelPending() {
+        window.clearTimeout(pendingLaunch);
+        window.clearTimeout(pendingAuthorization);
+        pendingLaunch = pendingAuthorization = undefined;
+        $('launch').disabled = false;
+        $('launch').firstChild.textContent = 'LAUNCH AUTONOMOUS TRIAGE ';
+      }
+
+      function setPhase(phase, scenario = state.scenario.id, { keepToken = false, resetSignal = false, focusGate = false } = {}) {
+        cancelPending();
+        rejected = false;
+        if (!keepToken) issuedToken = null;
+        state = sim.buildState(scenario, phase);
+        if (resetSignal) {
+          selectedService = state.scenario.surface;
+          selectedMetric = state.scenario.metric;
+        }
+        if (state.resolution) archiveResolution();
+        draw();
+        $('announcement').textContent = `${state.scenario.code} · ${state.scenario.title} · ${sim.PHASE_LABELS[state.phase]}`;
+        if (focusGate) $('gate-focus').focus({ preventScroll: true });
+      }
+
+      function setSignal(service) {
+        selectedService = service;
+        updateRadarSelection();
+        renderScope();
+      }
+
+      function launch() {
+        const scenario = state.scenario.id;
+        setPhase('triaging', scenario, { resetSignal: true });
+        $('launch').disabled = true;
+        $('launch').firstChild.textContent = 'TRIAGE IN PROGRESS ';
+        pendingLaunch = window.setTimeout(() => setPhase('approval', scenario), 1350);
+      }
+
+      function authorize() {
+        if (!state.approval || rejected || pendingAuthorization) return;
+        const ticket = state.approval;
+        pendingAuthorization = window.setTimeout(() => {
+          issuedToken = { approvalId: ticket.approval_id, scope: ticket.token_scope };
+          setPhase('resolved', state.scenario.id, { keepToken: true, focusGate: true });
+        }, animate ? 320 : 30);
+        renderDecision(false);
+        $('gate-focus').focus({ preventScroll: true });
+        $('announcement').textContent = '正在签发一次性审批令牌。';
+      }
+
+      function reject() {
+        if (!state.approval || rejected || pendingAuthorization) return;
+        rejected = true;
+        renderDecision(true);
+        renderTrace();
+        $('gate-focus').focus({ preventScroll: true });
+        $('announcement').textContent = '已驳回变更。未签发令牌。';
+      }
+
+      function wireControls() {
+        $('phase-tabs').insertAdjacentHTML('beforeend', sim.PHASES.map((phase, index) => {
+          const [name, zh] = phases[phase];
+          return `<button type="button" class="tab phase-tab" data-phase="${phase}" aria-pressed="false">
+            <span class="tab-index">0${index + 1}</span>${escape(name)}<span class="phase-zh">${zh}</span></button>`;
+        }).join(''));
+        $('scenarios').innerHTML = sim.SCENARIOS.map((scenario) => `<button type="button" class="scenario" data-scenario="${scenario.id}" aria-pressed="false">
+          <span class="id mono">${scenario.code}</span><span><span class="name">${escape(scenario.title)}</span><span class="desc">${escape(scenario.description)}</span></span>
+          <span class="risk">${scenario.risk}</span></button>`).join('');
+        $('launch-icon').innerHTML = icon('arrow');
+        $('service-tabs').insertAdjacentHTML('beforeend', serviceIds.map((service) => `<button type="button" class="tab service-tab" id="tab-${service}"
+          data-service="${service}" role="tab" aria-selected="false" aria-controls="scope-panel" aria-label="${service}" tabindex="-1">${shortService[service]}</button>`).join(''));
+        $('metric-select').innerHTML = Object.entries(sim.METRICS).map(([key, metric]) => `<option value="${key}">${escape(metric.label)}</option>`).join('');
+
+        $('mode-controls').addEventListener('click', (event) => {
+          const button = event.target.closest('button[data-mode]');
+          if (!button) return;
+          mode = button.dataset.mode;
+          renderMode();
+          $('announcement').textContent = modeNames[mode];
+        });
+        $('phase-tabs').addEventListener('click', (event) => {
+          const button = event.target.closest('button[data-phase]');
+          if (button) setPhase(button.dataset.phase);
+        });
+        $('scenarios').addEventListener('click', (event) => {
+          const button = event.target.closest('button[data-scenario]');
+          if (!button) return;
+          setPhase(state.phase === 'nominal' ? 'nominal' : 'approval', button.dataset.scenario, { resetSignal: true });
+        });
+        $('launch').addEventListener('click', launch);
+        $('reset').addEventListener('click', () => {
+          mode = 'demo';
+          archivedReports.clear();
+          libraryFilter = 'all';
+          $('kb-search').value = '';
+          setPhase('approval', initialScenario, { resetSignal: true });
+        });
+        $('decision').addEventListener('click', (event) => {
+          const action = event.target.closest('[data-gate]')?.dataset.gate;
+          if (action === 'authorize') authorize();
+          if (action === 'reject') reject();
+        });
+        $('radar-svg').addEventListener('click', (event) => {
+          const node = event.target.closest('[data-node]');
+          if (node) setSignal(node.dataset.node);
+        });
+        $('radar-svg').addEventListener('keydown', (event) => {
+          const node = event.target.closest('[data-node]');
+          if (!node || !['Enter', ' '].includes(event.key)) return;
+          event.preventDefault();
+          setSignal(node.dataset.node);
+        });
+        $('service-tabs').addEventListener('click', (event) => {
+          const button = event.target.closest('[data-service]');
+          if (button) setSignal(button.dataset.service);
+        });
+        $('service-tabs').addEventListener('keydown', (event) => {
+          const moves = { ArrowLeft: -1, ArrowRight: 1, Home: 0, End: serviceIds.length - 1 };
+          if (!Object.hasOwn(moves, event.key)) return;
+          event.preventDefault();
+          const current = serviceIds.indexOf(selectedService);
+          const next = event.key.startsWith('Arrow') ? (current + moves[event.key] + serviceIds.length) % serviceIds.length : moves[event.key];
+          setSignal(serviceIds[next]);
+          $('tab-' + serviceIds[next]).focus();
+        });
+        $('metric-select').addEventListener('change', (event) => {
+          selectedMetric = event.target.value;
+          renderScope();
+        });
+        $('scope-frame').addEventListener('pointermove', (event) => {
+          const rect = $('scope-svg').getBoundingClientRect();
+          const x = (event.clientX - rect.left) / rect.width * 800;
+          const index = Math.round((x - 49) / (785 - 49) * (samples.length - 1));
+          if (index !== activeSample || $('scope-tooltip').hidden) showSample(Math.max(0, index));
+        });
+        $('scope-frame').addEventListener('pointerleave', () => showSample(-1));
+        $('scope-frame').addEventListener('focus', () => showSample(samples.length - 1));
+        $('scope-frame').addEventListener('blur', () => showSample(-1));
+        $('scope-frame').addEventListener('keydown', (event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Escape'].includes(event.key)) return;
+          event.preventDefault();
+          if (event.key === 'Escape') showSample(-1);
+          else showSample(Math.max(0, activeSample + (event.key === 'ArrowRight' ? 1 : -1)));
+        });
+        for (const button of document.querySelectorAll('[data-dialog]')) {
+          button.addEventListener('click', () => openDialog(button.dataset.dialog));
+        }
+        $('trace-stream').addEventListener('click', (event) => {
+          const target = event.target.closest('[data-doc]');
+          if (target) openDialog('library', target.dataset.doc);
+        });
+        $('kb-controls').addEventListener('click', (event) => {
+          const filter = event.target.closest('[data-filter]')?.dataset.filter;
+          if (!filter) return;
+          libraryFilter = filter;
+          renderLibrary();
+        });
+        $('kb-search').addEventListener('input', () => renderLibrary());
+        const resize = new ResizeObserver(() => {
+          for (const id of ['phase-tabs', 'service-tabs']) {
+            const strip = $(id);
+            const active = strip.querySelector('[aria-pressed="true"], [aria-selected="true"]');
+            if (active) revealTab(active, strip.parentElement);
+            moveIndicator(strip);
+          }
+        });
+        resize.observe($('phase-tabs').parentElement);
+        resize.observe($('service-tabs').parentElement);
+      }
+
+      function stopTransientMotion() {
+        stopRadarMotion();
+        traceMotion?.progress(1).kill();
+        bootMotion?.progress(1).kill();
+        gateMotion?.progress(1).kill();
+        pathMotion?.kill();
+        const body = $('decision').querySelector('.gate-body');
+        if (body) {
+          gsap.killTweensOf(body);
+          gsap.set(body, { clearProps: 'transform,opacity' });
+        }
+      }
+
+      wireControls();
+      let hasRendered = false;
+      gsap.matchMedia().add({
+        full: '(prefers-reduced-motion: no-preference)', reduced: '(prefers-reduced-motion: reduce)',
+      }, (context) => {
+        animate = context.conditions.full;
+        context.ignore(() => {
+          if (!hasRendered) {
+            draw(false);
+            hasRendered = true;
+            if (animate) {
+              bootMotion = gsap.timeline({ defaults: { ease: 'expo.out' } })
+                .from('[data-rule]', { scaleX: 0, duration: .78, stagger: .065, clearProps: 'transform' })
+                .from('[data-boot]', { y: 10, autoAlpha: 0, duration: .75, stagger: .06, clearProps: 'transform,opacity,visibility' }, .09);
+            }
+          } else if (animate) {
+            startRadarMotion(false);
+          } else {
+            stopTransientMotion();
+            moveIndicator($('phase-tabs'));
+            moveIndicator($('service-tabs'));
+          }
+        });
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopRadarMotion();
+        else if (!edgeMotion) startRadarMotion(false);
+      });
+    })();
+  </script>
+</body>
+</html>
