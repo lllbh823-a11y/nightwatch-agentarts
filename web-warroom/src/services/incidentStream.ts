@@ -1,10 +1,16 @@
 import { ApiError } from './api.ts'
-import type { StreamOptions, WarEvent } from './contract.ts'
+import { requestSignal } from './abort.ts'
+import type { DecisionResult, StreamOptions, WarEvent } from './contract.ts'
 import { compareSequence, eventKey } from './sse.ts'
 
 type Open = (signal: AbortSignal, options: StreamOptions) => AsyncIterable<WarEvent>
-export const terminalStatuses = new Set(['RESOLVED', 'REJECTED', 'BLOCKED_BY_SAFETY_GUARD', 'NO_ACTIVE_ALERT', 'REMEDIATION_FAILED', 'CANCELLED'])
+export const terminalStatuses = new Set(['RESOLVED', 'REJECTED', 'BLOCKED_BY_SAFETY_GUARD', 'NO_ACTIVE_ALERT', 'REMEDIATION_FAILED', 'CANCELLED',
+  'BLOCKED', 'COMPLETED', 'FAILED', 'EXPIRED', 'RESET'])
 export const terminalEvent = (event: WarEvent) => event.type === 'incident_resolved' || event.type === 'safety_blocked'
+export function incidentOutcome(status: string, approval_id = ''): DecisionResult | null {
+  if (!['REMEDIATION_FAILED', 'REJECTED', 'FAILED', 'EXPIRED'].includes(status)) return null
+  return { ok: status === 'REJECTED', status, approval_id }
+}
 export interface Cursor { id?: string; legacy: Map<string, number> }
 export const createCursor = (): Cursor => ({ legacy: new Map() })
 
@@ -33,7 +39,7 @@ export async function streamIncident({
     signal.throwIfAborted()
     const open = attempt === 0 && initial ? initial : follow
     const connection = new AbortController()
-    const combined = AbortSignal.any([connection.signal, signal])
+    const { signal: combined, dispose } = requestSignal([connection.signal, signal])
     const resumeId = cursor.id
     const seenIds = new Set<string>()
     const legacy = open === initial ? new Map<string, number>() : new Map(cursor.legacy)
@@ -74,6 +80,7 @@ export async function streamIncident({
       interrupted = true
     } finally {
       clearTimeout(timer!)
+      dispose()
       flush()
     }
     signal.throwIfAborted()

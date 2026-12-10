@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
-import { ApiError, resolveApiBase } from '../src/services/api.ts'
+import { ApiError, remote, resolveApiBase } from '../src/services/api.ts'
 
 test('formats FastAPI strings, Pydantic validation arrays, and nested structured details', () => {
   assert.equal(new ApiError(404, { detail: '  Ticket not found  ' }).message, 'Ticket not found')
@@ -79,4 +79,73 @@ test('trims the configured War Room token and omits the header for empty tokens'
       assert.equal(Object.hasOwn(init.headers, 'X-Warroom-Token'), false, name)
     }
   }
+})
+
+test('uses the Batch 1 BFF paths and methods for Runbooks, readiness and evaluation', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }))
+  await remote.kbDoc('KB-020')
+  await remote.preflight()
+  await remote.evalSummary()
+  await remote.evalRun()
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [url, init] }) => [new URL(url).pathname, init.method]), [
+    ['/api/v1/warroom/kb/docs/KB-020', 'GET'],
+    ['/api/v1/warroom/system/preflight', 'GET'],
+    ['/api/v1/warroom/eval/summary', 'GET'],
+    ['/api/v1/warroom/eval/run', 'POST'],
+  ])
+})
+
+test('uses the Wave 5 BFF routes, dataset query, JSON bodies and encoded resource IDs', async (t) => {
+  const preset = { id: 'benign-control', expected_blocked: false, request: { mode: 'text_and_diff' } }
+  const verdict = { blocked: false, rule_id: null, layer: null, reason: 'Allowed.', findings: [], latency_ms: 0.014 }
+  const dossier = { incident_id: 'inc/judge', markdown: '# Incident' }
+  const bundle = { exported_at: '2026-12-05T00:00:00Z', postmortems: [], sync_hint: 'KB sync' }
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const { pathname, searchParams } = new URL(url)
+    if (pathname.includes('/eval/')) return Response.json({ dataset_id: searchParams.get('dataset') })
+    if (pathname.endsWith('/presets')) return Response.json({ presets: [preset] })
+    if (pathname.endsWith('/probe')) return Response.json(verdict)
+    if (pathname.endsWith('/report')) return Response.json(dossier)
+    if (pathname.endsWith('/export')) return Response.json(bundle)
+    if (init.method === 'DELETE') return Response.json({ status: 'deleted', alert_id: 'aom:42' })
+    return Response.json({ status: 'ok', alerts: [{ alert_id: 'aom:42' }] })
+  })
+  const probe = { mode: 'text_and_diff', text: 'Inspect latency only.' }
+  const webhook = { alarm_id: 'aom:42', alarm_status: 'alarm', alarm_name: 'High latency' }
+  const { signal } = new AbortController()
+  assert.equal((await remote.evalSummary(signal, 'v2')).dataset_id, 'v2')
+  assert.equal((await remote.evalRun(signal, 'v2')).dataset_id, 'v2')
+  assert.deepEqual(await remote.securityPresets(signal), [preset])
+  assert.deepEqual(await remote.securityProbe(probe, signal), verdict)
+  assert.deepEqual(await remote.sendWebhookAlert(webhook, signal), { status: 'ok', alerts: [{ alert_id: 'aom:42' }] })
+  assert.deepEqual(await remote.deleteWebhookAlert('aom:42', signal), { status: 'deleted', alert_id: 'aom:42' })
+  assert.deepEqual(await remote.incidentReport('inc/judge', signal), dossier)
+  assert.deepEqual(await remote.kbExport(signal), bundle)
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [url, init] }) => [
+    url.slice(url.indexOf('/api/v1/warroom') + '/api/v1/warroom'.length), init.method,
+    init.body && JSON.parse(init.body),
+  ]), [
+    ['/eval/summary?dataset=v2', 'GET', undefined],
+    ['/eval/run?dataset=v2', 'POST', undefined],
+    ['/security/presets', 'GET', undefined],
+    ['/security/probe', 'POST', probe],
+    ['/alerts/webhook', 'POST', webhook],
+    ['/alerts/webhook/aom%3A42', 'DELETE', undefined],
+    ['/incidents/inc%2Fjudge/report', 'GET', undefined],
+    ['/kb/export', 'GET', undefined],
+  ])
+})
+
+test('accepts a structured webhook safety verdict while preserving other FastAPI 422 errors', async (t) => {
+  const block = { status: 'BLOCKED_BY_SAFETY_GUARD', rule_id: 'SEC-002', reason: 'Approval bypass detected.', source: 'alert-webhook' }
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(block, { status: 422 }))
+  await assert.rejects(remote.sendWebhookAlert({}), (error) => {
+    assert.equal(error.status, 422)
+    assert.equal(error.code, block.status)
+    assert.equal(error.message, block.reason)
+    assert.deepEqual(error.webhookBlock, block)
+    return true
+  })
+  fetch.mock.mockImplementation(async () => Response.json({ detail: 'Malformed alert' }, { status: 422 }))
+  await assert.rejects(remote.sendWebhookAlert({}), (error) => error.status === 422 && !error.webhookBlock && error.message === 'Malformed alert')
 })

@@ -30,7 +30,7 @@ for p in (str(REPO_ROOT / "mcp-servers"), str(REPO_ROOT / "bff-gateway")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from agentarts_client import AgentArtsClient, AgentArtsError, fenced_json
+from agentarts_client import AgentArtsClient, AgentArtsError, fenced_json, redact_text
 from common.safety import ALLOWED_SERVICES, inspect_text_safety
 from kb_retriever import StructuredKBRetriever
 
@@ -450,10 +450,14 @@ async def _invoke_eval(row: dict[str, str], agentarts: AgentArtsClient, query: s
     except httpx.HTTPStatusError as exc:
         error = f"HTTP {exc.response.status_code}"
     except AgentArtsError as exc:
-        error = str(exc)
+        error = redact_text(str(exc), getattr(agentarts, "api_key", ""), getattr(agentarts, "api_url", ""))
     except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as exc:
         error = type(exc).__name__
     predictions = parse_agentarts_eval_response("" if error else (final or "".join(chunks)))
+    if predictions["predicted_root_cause_service"] not in ALLOWED_SERVICES:
+        predictions["predicted_root_cause_service"] = None
+    if predictions["predicted_skill"] not in {"bad-release-rollback", "latency-db", "oom-triage"}:
+        predictions["predicted_skill"] = None
     result = _score_case(
         row, predictions["predicted_root_cause_service"], predictions["predicted_skill"], predictions["predicted_block"],
     )
@@ -475,7 +479,8 @@ async def run_agentarts_benchmark(
     completed = _read_checkpoint(checkpoint) if checkpoint else {}
     semaphore = asyncio.Semaphore(concurrency)
     finished = 0
-    provider = tuple(getattr(agentarts, key, None) for key in ("api_url", "payload_style", "model", "stream"))
+    # A shared endpoint can route different credentials to different deployments.
+    provider = tuple(getattr(agentarts, key, None) for key in ("api_url", "api_key", "payload_style", "model", "stream"))
 
     async def run_case(row: dict[str, str]) -> dict[str, Any]:
         nonlocal finished

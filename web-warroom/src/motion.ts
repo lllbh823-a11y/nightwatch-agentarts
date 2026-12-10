@@ -28,11 +28,8 @@ export function useMotion<T extends Element>(ref: RefObject<T | null>, setup: (s
   }, deps)
 }
 
-export function useBoot(ref: RefObject<HTMLDivElement | null>) {
-  useMotion(ref, (scope) => {
-    gsap.from(scope.querySelectorAll('[data-boot]'), { y: 6, opacity: .92, duration: .24, stagger: .035, ease: 'power3.out' })
-    gsap.from(scope.querySelectorAll('[data-boot-mark]'), { y: 4, opacity: .92, duration: .24, ease: 'power4.out' })
-  }, [])
+export function useBoot(_ref: RefObject<HTMLDivElement | null>) {
+  // Operate-mode surfaces land immediately without landing-page stagger choreography.
 }
 
 type FlipState = ReturnType<typeof Flip.getState>
@@ -48,7 +45,7 @@ export function useFlipThumb<T>(ref: RefObject<HTMLDivElement | null>, value: T,
   useMotion(ref, () => {
     const state = pending.current
     pending.current = undefined
-    if (state) Flip.from(state, { duration: .175, ease: 'power3.out', scale: true })
+    if (state) Flip.from(state, { duration: .34, ease: 'expo.out', scale: true })
   }, [value])
   return (next: T) => {
     const thumb = ref.current?.querySelector('.segment-thumb')
@@ -58,7 +55,7 @@ export function useFlipThumb<T>(ref: RefObject<HTMLDivElement | null>, value: T,
   }
 }
 
-export class GateFlip extends Component<{ layoutKey: string; idle: boolean; scope: RefObject<HTMLDivElement | null>; children: ReactNode }> {
+export class GateFlip extends Component<{ layoutKey: string; scope: RefObject<HTMLDivElement | null>; children: ReactNode }> {
   private cleanup?: () => void
   private cancel = () => {
     this.cleanup?.()
@@ -78,9 +75,8 @@ export class GateFlip extends Component<{ layoutKey: string; idle: boolean; scop
     const scope = this.props.scope.current
     if (!snapshot || !scope) return
     this.cleanup = scopedMotion(scope, () => {
-      const duration = this.props.idle ? .22 : .28
-      if (snapshot.gate) Flip.from(snapshot.gate, { duration, scale: true, ease: 'power3.out' })
-      if (snapshot.chart) Flip.from(snapshot.chart, { duration, scale: true, ease: 'power3.out' })
+      if (snapshot.gate) Flip.from(snapshot.gate, { duration: .36, scale: true, ease: 'expo.out' })
+      if (snapshot.chart) Flip.from(snapshot.chart, { duration: .36, scale: true, ease: 'expo.out' })
     })
   }
   componentWillUnmount() {
@@ -90,14 +86,14 @@ export class GateFlip extends Component<{ layoutKey: string; idle: boolean; scop
   render() { return this.props.children }
 }
 
-export function useMeasure<T extends Element>(ref: RefObject<T | null>) {
+export function useMeasure<T extends HTMLElement>(ref: RefObject<T | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
     const measure = () => {
-      const { width, height } = element.getBoundingClientRect()
-      const next = { width: Math.round(width), height: Math.round(height) }
+      // Layout dimensions stay stable while the theatre recedes behind a modal.
+      const next = { width: element.offsetWidth, height: element.offsetHeight }
       setSize((previous) => previous.width === next.width && previous.height === next.height ? previous : next)
     }
     measure()
@@ -151,7 +147,7 @@ export function usePackets(ref: RefObject<SVGSVGElement | null>, geometry: strin
     if (!enabled || !svg.clientWidth || elapsed.current >= 4.8) return
     const packets = [...svg.querySelectorAll<SVGGElement>('[data-packet]')].slice(0, 6).flatMap((group) => {
       const path = group.querySelector('path')
-      const dot = group.querySelector('circle')
+      const dot = group.querySelector<SVGGElement>('.edge-packet')
       if (!path || !dot) return []
       const length = path.getTotalLength()
       const count = Math.max(2, Math.ceil(length / 4))

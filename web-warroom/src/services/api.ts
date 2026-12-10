@@ -1,4 +1,5 @@
-import type { AnalyzeRequest, DecisionResult, Health, Incident, Injection, Metric, Postmortem, SearchRequest, SearchResult, Series, Snapshot, StreamOptions, Warroom } from './contract.ts'
+import type { AnalyzeRequest, DecisionResult, EvalDataset, EvalSummary, Health, Incident, IncidentReport, Injection, KBDocument, KBExport, Metric, Postmortem, PreflightReport, SearchRequest, SearchResult, SecurityPreset, SecurityProbeResult, Series, Snapshot, StreamOptions, Warroom, WebhookBlocked, WebhookDeleted, WebhookIngested } from './contract.ts'
+import { requestSignal } from './abort.ts'
 import { asRecord, asText, readEventStream } from './sse.ts'
 
 const prefix = '/api/v1/warroom'
@@ -28,6 +29,7 @@ export class ApiError extends Error {
   readonly status: number
   readonly code?: string
   readonly detail: string
+  readonly webhookBlock?: WebhookBlocked
 
   constructor(status: number, payload?: unknown) {
     const data = asRecord(payload)
@@ -37,16 +39,19 @@ export class ApiError extends Error {
     this.status = status
     this.code = asText(data.code) || asText(asRecord(data.detail).code) || undefined
     this.detail = detail
+    if (status === 422 && data.status === 'BLOCKED_BY_SAFETY_GUARD' && data.source === 'alert-webhook'
+      && (data.rule_id === 'SEC-001' || data.rule_id === 'SEC-002') && typeof data.reason === 'string') {
+      this.webhookBlock = { status: data.status, source: data.source, rule_id: data.rule_id, reason: data.reason }
+      this.code = data.status
+    }
   }
 }
 
 type RequestOptions = { body?: unknown; method?: string; signal?: AbortSignal; timeoutMs?: number; stream?: StreamOptions }
-async function request(path: string, { body, method, signal, timeoutMs, stream }: RequestOptions = {}) {
-  const timeout = stream ? undefined : AbortSignal.timeout(timeoutMs ?? (method === 'POST' || body !== undefined ? 60_000 : 4_000))
-  const combined = signal && timeout ? AbortSignal.any([signal, timeout]) : signal ?? timeout
+async function request(path: string, { body, method, signal, stream }: RequestOptions = {}) {
   const response = await fetch(base + path, {
     method: method ?? (body === undefined ? 'GET' : 'POST'),
-    signal: combined,
+    signal,
     cache: 'no-store',
     headers: {
       Accept: stream ? 'text/event-stream' : 'application/json',
@@ -61,7 +66,13 @@ async function request(path: string, { body, method, signal, timeoutMs, stream }
 }
 
 async function json<T>(path: string, options?: Parameters<typeof request>[1]): Promise<T> {
-  return (await request(path, options)).json() as Promise<T>
+  const timeout = options?.timeoutMs ?? (options?.method === 'POST' || options?.body !== undefined ? 60_000 : 4_000)
+  const combined = requestSignal(options?.signal ? [options.signal] : [], timeout)
+  try {
+    return await (await request(path, { ...options, signal: combined.signal })).json() as T
+  } finally {
+    combined.dispose()
+  }
 }
 
 async function* events(path: string, signal?: AbortSignal, stream: StreamOptions = {}, body?: AnalyzeRequest) {
@@ -74,6 +85,7 @@ async function* events(path: string, signal?: AbortSignal, stream: StreamOptions
 }
 
 export const probeHealth = (signal?: AbortSignal) => json<Health>('/health', { signal })
+const datasetQuery = (dataset?: EvalDataset) => dataset ? '?' + new URLSearchParams({ dataset }) : ''
 
 export const remote: Warroom = {
   snapshot: (signal) => json<Snapshot>(prefix + '/snapshot', { signal }),
@@ -94,6 +106,18 @@ export const remote: Warroom = {
   async incidents(signal) {
     return (await json<{ incidents: Incident[] }>(prefix + '/incidents?limit=20', { signal })).incidents
   },
+  kbDoc: (id, signal) => json<KBDocument>(prefix + '/kb/docs/' + encodeURIComponent(id), { signal }),
+  kbExport: (signal) => json<KBExport>(prefix + '/kb/export', { signal }),
+  preflight: (signal) => json<PreflightReport>(prefix + '/system/preflight', { signal, timeoutMs: 5_000 }),
+  evalSummary: (signal, dataset) => json<EvalSummary>(prefix + '/eval/summary' + datasetQuery(dataset), { signal, timeoutMs: 60_000 }),
+  evalRun: (signal, dataset) => json<EvalSummary>(prefix + '/eval/run' + datasetQuery(dataset), { method: 'POST', signal }),
+  async securityPresets(signal) {
+    return (await json<{ presets: SecurityPreset[] }>(prefix + '/security/presets', { signal })).presets
+  },
+  securityProbe: (body, signal) => json<SecurityProbeResult>(prefix + '/security/probe', { body, signal, timeoutMs: 5_000 }),
+  sendWebhookAlert: (body, signal) => json<WebhookIngested>(prefix + '/alerts/webhook', { body, signal, timeoutMs: 5_000 }),
+  deleteWebhookAlert: (id, signal) => json<WebhookDeleted>(prefix + '/alerts/webhook/' + encodeURIComponent(id), { method: 'DELETE', signal }),
+  incidentReport: (id, signal) => json<IncidentReport>(prefix + '/incidents/' + encodeURIComponent(id) + '/report', { signal }),
   inject: (id, signal) => json<Injection>(prefix + '/chaos/inject', { body: { scenario_id: id }, signal }),
   reset: (signal) => json(prefix + '/chaos/reset', { method: 'POST', signal }),
   analyze: (body, signal, options) => events('/incidents/analyze', signal, options, body),

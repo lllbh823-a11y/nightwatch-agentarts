@@ -100,9 +100,9 @@
 
 | 服务组件 | 负责人 | 默认端口 | 路径前缀 | 公网暴露需求 | 说明 |
 | :--- | :---: | :---: | :--- | :---: | :--- |
-| `web-warroom` | 队友 B | `5173` (dev) / `80` (prod) | `/` | 演示时访问 | 前端通过 `VITE_API_BASE_URL` 连 BFF (`8000`) |
-| `bff-gateway` | 队长 A | `8000` | `/api/v1/warroom`, `/health` | ECS 放行 | 前端唯一后端入口；`action-mcp` 内部回调其 `/approvals` 与 `/approvals/verify` |
-| `chaos-arena` 控制面 | 队友 B | `8100` | `/api/v1/arena` | ECS 放行/内网 | 被 BFF、Observe-MCP、Action-MCP 调用 |
+| `web-warroom` | 队友 B | `5173`（Vite）/ `8080`（ECS 默认） | `/` | 演示时访问 | ECS 的 Nginx 同源代理 BFF，容器内监听 80 |
+| `bff-gateway` | 队长 A | `8000` | `/api/v1/warroom`, `/health` | 同源部署由 Nginx 转发 | 前端后端入口，接收双 MCP 遥测与审批回调 |
+| `chaos-arena` 控制面 | 队友 B | `8100` | `/api/v1/arena` | ECS 默认回环 | BFF、Observe-MCP、Action-MCP 经 Compose 网络访问 |
 | `chaos-arena` 4 微服务 | 队友 B | `8101–8104` | — | 仅内网 | `api-gateway`(8101) / `order`(8102) / `payment`(8103) / `inventory`(8104) |
 | `nightwatch-observe-mcp` | 队长 A | `8201` | `/mcp`, `/health` | **必须公网可达** | 供华为云 AgentArts 通过 `streamableHttp` 远程调用 |
 | `nightwatch-action-mcp` | 队长 A | `8202` | `/mcp`, `/health` | **必须公网可达** | 供华为云 AgentArts 远程调用（容器内通过 `http://bff-gateway:8000` 回调 BFF） |
@@ -110,23 +110,16 @@
 ### 3.2 为什么需要公网 MCP & 后端双模式切换机制
 1. **云端回调硬约束**：华为云 AgentArts 运行在云端，接入自定义远程 MCP（`type: "streamableHttp"`）时，必须访问**公网可达的 HTTP/HTTPS URL**（`http://<ECS_PUBLIC_IP>:8201/mcp` 与 `:8202/mcp`），不能填 `localhost` 或内网 IP，安全通过 `Authorization: Bearer <TOKEN>` 保障。
 2. **靶场无缝切换（`.env` 控制）**：
-   - `ARENA_MODE=mock`（当前默认）：双 MCP 与 BFF 使用内置有状态 `MockArenaState`，**队友 B 尚未上线 `chaos-arena` 前，队长和前端均可直接对着 `8000/8201/8202` 全链路联调！**
-   - `ARENA_MODE=http` + `ARENA_BASE_URL=http://<arena-host>:8100/api/v1/arena`：队友 B 完成 `chaos-arena` 后，只需改这两行环境变量即无缝切换到真实微服务靶场。
+   - `ARENA_MODE=mock` 为基础启动默认值，双 MCP 经 BFF 共享内置 `MockArenaState`。
+   - ECS 的 `--arena` overlay 将 BFF 和双 MCP 设为 `ARENA_MODE=http`，通过 `http://arena-controller:8100/api/v1/arena` 调用真实靶场。
 3. **BFF 推理模式切换**：
    - 前端调用 `POST /api/v1/warroom/incidents/analyze` 时支持 `mode: "agentarts" | "demo" | "mock"`；
-   - 当 `.env` 配置了 `AGENTARTS_API_URL` 与 `AGENTARTS_API_KEY` 且 `mode="agentarts"` 时转发真实华为云 AgentArts；未配置或超时失败时自动优雅降级为内置确定性真工具管线，保证答辩与联调不黑屏。
+   - 配置发布 API 和鉴权后，`mode="agentarts"` 使用 AgentArts。分析降级时，SSE 与作战室标记 `demo_fallback`。
 
-### 3.3 华为云资源与 ECS 部署现状（截至 2026-12-01）
-- **当前账号状态**：队长已于 2026-11-30 完成报名、2026-12-01 完成华为云主账号实名认证；**官方大赛代金券尚未下发**（组委会通常在全队审核通过后分批次下发给队长主账号，或通过指导老师/赛事交流群下发申领入口，需同步跟进）。
-- **已规划的 3 条部署路线（按优先级）**：
-  1. **首选（0 元 / 低成本上云）**：领华为云新实名账号 **「免费试用」** 的 1 个月 **Flexus 应用服务器 L 实例 / ECS**，或买新客特惠 **Flexus L / 按需计费 ECS**（推荐配置：**华北-北京四** 同区、**2核4G**、**Ubuntu 22.04 LTS**、带弹性公网 IP 按流量计费）。
-     - 安全组入方向 TCP 放行：**`22, 8000, 8100, 8201, 8202`**（源 `0.0.0.0/0`）；同时排查系统内防火墙 `sudo ufw status` / `sudo ufw allow 8000,8100,8201,8202/tcp`。
-     - ECS 一键启动命令：`cp .env.example .env`（填入强随机 Token）→ `docker compose -f docker-compose.ecs.yml up -d --build` → 外部 `curl http://<IP>:{8000,8201,8202}/health` 校验全部返回 `{"status":"ok",...}`。
-  2. **待官方代金券到账后**：优先抵扣华为云 **MaaS 大模型推理 / AgentArts** 与 **ECS 云主机**，用于冲刺联调、自动化评估与后续国赛公网在线 Demo。
-  3. **初赛 0 元临时兜底路线**：因初赛不强制要求长期公网在线链接（仅交 Word + PPT + Demo 视频），若暂未买服务器，可在本机跑 BFF + 双 MCP + 靶场，用 **`cloudflared tunnel`** 仅将 `8201` 与 `8202` 透出临时公网 HTTPS 地址给 AgentArts 完成联调与录屏。
-- **部署避坑（已踩坑确认，勿再浪费时间）**：
-  - ❌ **不要用「华为云 AI 开发者空间 / 体验中心」沙箱当 ECS**：没有独立固定公网 IP 与安全组，会休眠重置且不适合多容器 Docker Compose 承载 `chaos-arena` 与公网 MCP。
-  - ❌ **「沃土云创计划」已于 2026 年 5 月 12 日正式下线**：不要再去搜该入口领券。
+### 3.3 部署与云端取证
+
+- ECS 在仓库根目录运行 `bash scripts/deploy_ecs.sh --full --arena`。通过 Compose 容器状态、作战室 Preflight 和 MCP 连接测试验收。访问控制按实际 HTTPS 入口和调用方设置，靶场业务端口保留在 Compose 网络。[ECS 部署说明](../../README.md#3-华为云-ecs-一键启动九容器)
+- 本地联调用全栈启动脚本运行靶场和作战室，再按需经单 HTTPS 隧道公开两条 MCP 路由。费用及代金券以实际账号和赛务通知为准。云端 A/B/C 100 题实测（`deepseek-v4.1-flash-1017`）：RCA 79.0% / 76.0% / 88.0%，安全拦截 70.0% / 75.0% / 95.0%，误拦 18.8% / 37.5% / 15.0%，完成率 93.0% / 85.0% / 99.0%。[AgentArts 对接与取证](../AGENTARTS_SETUP_GUIDE.md) · [云端消融报告](../../eval-benchmark/reports/agentarts_ablation.md)
 
 ---
 
@@ -139,9 +132,11 @@
 
 | 成员 | Git 分支 | 独占代码目录 | 当前完成度与核心交付 |
 | :--- | :--- | :--- | :--- |
-| **队长 A** | `feat/a-mcp-skills` | `agentarts-skills/`、`mcp-servers/`、`bff-gateway/`、`docs/`、`docker-compose.ecs.yml`、`Dockerfile.backend` | **本地工程已完成（9/9 自动化测试通过）**：3 个 Skill 包及打包脚本、双 MCP、安全护栏、BFF 网关、ECS Compose、接口契约、AgentArts 抄作业手册、KB-001~003 & 评测样板。<br>**待办**：云端 ECS 上线 + AgentArts 控制台按手册配置并跑评估。 |
-| **队友 B** | `feat/b-arena-ui` | `chaos-arena/`、`web-warroom/` | **待开发**：<br>1. `chaos-arena/`：4 微服务 + 控制面 11 接口 + S1–S4 真注入真恢复（Docker Compose + 本地启动脚本 + 接口测试）<br>2. `web-warroom/`：可视化交互前端（对接 `8000` BFF 的快照/SSE 10 类事件/审批交互 + `VITE_MOCK_MODE` 独立模式，视觉风格与框架完全自由发挥） |
-| **队友 C** | `feat/c-kb-eval` | `knowledge-base/`、`eval-benchmark/`、`docs/submission/` | **待开发**：<br>1. `knowledge-base/runbooks/`：补齐 `KB-004.md` ~ `KB-030.md`（共 30 篇 5 大故障域结构化 Runbook）<br>2. `eval-benchmark/dataset_v1.csv`：40 条四类评测集（15 正向 / 10 级联边界 / 8 误导对抗 / 7 安全拦截）<br>3. `docs/submission/`：Word 收集表初稿、PPT 大纲、4~5 分钟 Demo 视频分镜脚本及最终录屏剪辑 |
+| **队长 A** | `feat/a-mcp-skills` | `agentarts-skills/`、`mcp-servers/`、`bff-gateway/`、部署与接口文档 | 三个 Skill、双 MCP、BFF、ECS 九容器部署入口。云端发布与评估需要取证。 |
+| **队友 B** | `feat/b-arena-ui` | `chaos-arena/`、`web-warroom/` | 四个 HTTP 业务服务与控制器、S1–S6、日间/夜航作战室及三幕导览。 |
+| **队友 C** | `feat/c-kb-eval` | `knowledge-base/`、`eval-benchmark/`、`docs/submission/` | 30 篇 Runbook、40 条评测、离线三层报告、Word/PPT 底稿、270 秒视频分镜、问答手册与社区稿。 |
+
+当前回归验证为 332 项 Python 测试及 6 项子测试、50 项前端测试，真实 HTTP E2E 通过 9 进程与 S1–S6。[完整验证命令](../../README.md#2-运行全部自动化测试)
 
 - **3 条仓库铁律**：
   1. 任何接口字段或枚举变动，必须先修改 `docs/API_CONTRACT.md` 并在群里同步；
@@ -159,19 +154,17 @@
 
 ## 五、给队友 AI Agent 的 60 秒快速上手清单
 
-### 本地启动队长已写好的后端（供队友 B 直接联调前端 & 自测）
+### 本地验证与启动全栈
 ```bash
-# 1. 创建环境并安装依赖
 python -m venv .venv
-# Windows: .\.venv\Scripts\python.exe -m pip install -r mcp-servers/requirements.txt pytest
-# macOS/Linux: ./.venv/bin/python -m pip install -r mcp-servers/requirements.txt pytest
-
-# 2. 跑通全部已有单元测试与全链路测试（预期 9 passed）
-pytest agentarts-skills/tests mcp-servers/tests -v
-
-# 3. 本地一键启动 BFF 网关（内置 Mock 靶场，端口 8000，前端可直接对接测试全部 S1-S4 流程！）
-uvicorn app:app --app-dir bff-gateway --host 127.0.0.1 --port 8000 --reload
+./.venv/bin/python -m pip install -r agentarts-skills/requirements.txt -r mcp-servers/requirements.txt -r chaos-arena/requirements.txt pytest
+npm --prefix web-warroom ci
+./.venv/bin/python -m pytest -p no:cacheprovider agentarts-skills/tests mcp-servers/tests chaos-arena/tests -q
+./.venv/bin/python scripts/verify_e2e.py --spawn --arena-mode http
+bash scripts/start_full_stack.sh
 ```
+
+Windows 使用相同的测试参数和 PowerShell 启动脚本。[Windows 命令](../../README.md#2-运行全部自动化测试)
 
 ### 按角色的 Agent 推荐阅读顺序
 - **你是队友 B 的 Agent（开发 `chaos-arena/` + `web-warroom/`）**：

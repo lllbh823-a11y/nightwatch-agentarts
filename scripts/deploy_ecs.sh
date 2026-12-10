@@ -6,17 +6,34 @@ umask 077
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+usage() {
+  echo "Usage: $0 [--full] [--arena] | --all"
+  echo "  Default   BFF and both MCP services"
+  echo "  --full    Add the Nginx War Room"
+  echo "  --arena   Add the real HTTP Chaos Arena"
+  echo "  --all     Equivalent to --full --arena"
+}
+
+FULL=false
+ARENA=false
+for option in "$@"; do
+  case "$option" in
+    --full) FULL=true ;;
+    --arena) ARENA=true ;;
+    --all) FULL=true; ARENA=true ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
   echo "[ERROR] Docker with the Compose plugin is required." >&2
   exit 1
 fi
 
 COMPOSE=(docker compose -f docker-compose.ecs.yml)
-case "${1:-}" in
-  --full) COMPOSE+=(--profile full) ;;
-  "") ;;
-  *) echo "Usage: $0 [--full]" >&2; exit 2 ;;
-esac
+if "$ARENA"; then COMPOSE+=(-f docker-compose.arena.yml); fi
+if "$FULL"; then COMPOSE+=(--profile full); fi
 
 python3 - <<'PY'
 import os

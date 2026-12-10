@@ -30,6 +30,9 @@ class InMemoryApprovalStore:
         self.ttl_sec = _approval_ttl(ttl_sec)
         self._lock = RLock()
 
+    def _now(self) -> float:
+        return time.monotonic()
+
     def _prune(self, now: float, *, keep: str | None = None) -> None:
         for approval_id, ticket in list(self.tickets.items()):
             if approval_id != keep and (ticket["consumed"] or now - ticket["issued_at"] >= ticket["ttl_sec"]):
@@ -37,7 +40,7 @@ class InMemoryApprovalStore:
 
     def create(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            now = time.monotonic()
+            now = self._now()
             self._prune(now)
             if len(self.tickets) >= MAX_APPROVAL_TICKETS:
                 del self.tickets[next(iter(self.tickets))]
@@ -50,7 +53,7 @@ class InMemoryApprovalStore:
 
     def approve_for_test(self, approval_id: str, ttl_sec: int | None = None) -> str:
         with self._lock:
-            now = time.monotonic()
+            now = self._now()
             self._prune(now)
             ticket = self.tickets[approval_id]
             token = f"tok-{uuid.uuid4().hex}"
@@ -67,7 +70,7 @@ class InMemoryApprovalStore:
         params: dict[str, Any] | None = None,
     ) -> tuple[bool, str]:
         with self._lock:
-            now = time.monotonic()
+            now = self._now()
             self._prune(now, keep=approval_id)
             ticket = self.tickets.get(approval_id)
             if ticket is None:

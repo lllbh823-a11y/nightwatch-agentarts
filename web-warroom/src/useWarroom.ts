@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Approval, Decision, DecisionResult, Health, Incident, Metric, Mode, Postmortem, Safety, Series, Snapshot, TraceEvent, WarEvent } from './services/contract.ts'
 import { ApiError, formatDetail, probeHealth, remote } from './services/api.ts'
-import { createCursor, remember, streamIncident, terminalEvent, terminalStatuses } from './services/incidentStream.ts'
+import { requestSignal } from './services/abort.ts'
+import { createCursor, incidentOutcome, remember, streamIncident, terminalEvent, terminalStatuses } from './services/incidentStream.ts'
 import { createMockEngine } from './services/mockEngine.ts'
 import { scenarios } from './services/scenarios.ts'
 import { appendEvents, asText, compareSequence, engineMode, mergeReplay } from './services/sse.ts'
@@ -15,7 +16,7 @@ const nominalSelection = { service: 'api-gateway', metric: 'p99_latency_ms' as M
 const defaultScenario = scenarios[0].id
 const idleTrace = { id: '', mode: '', started: 0, stopped: 0, historical: false, events: [] as TraceEvent[], outcome: null as DecisionResult | null }
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
-const pending = (ticket: Approval) => !ticket.status || ticket.status === 'PENDING' || ticket.status === 'PENDING_APPROVAL'
+const pending = (ticket: Approval) => ticket.risk_level !== 'BLOCKED' && (!ticket.status || ticket.status === 'PENDING' || ticket.status === 'PENDING_APPROVAL')
 const auditKey = (audit: Safety) => JSON.stringify([audit.id, audit.incident_id, audit.ts ?? audit.blocked_at, audit.rule_id, audit.source, audit.reason])
 type Action = 'inject' | 'analyze' | 'reset' | 'approve' | 'reject' | 'replay'
 type Toast = { tone: 'error' | 'info'; text: string }
@@ -51,11 +52,13 @@ export function useWarroom() {
   const [toast, setToast] = useState<Toast | null>(null)
   const [toastPaused, setToastPaused] = useState(false)
   const [snapshotError, setSnapshotError] = useState(false)
+  const [seriesError, setSeriesError] = useState(false)
   const [consumed, setConsumed] = useState<ReadonlySet<string>>(() => new Set())
   const [streamTickets, setStreamTickets] = useState<ReadonlyMap<string, Approval>>(() => new Map())
   const transport = mode === 'mock' ? offline : remote
   const userSelected = useRef(false)
   const healthChecked = useRef(false)
+  const autoFallback = useRef(false)
   const lifetime = useRef<AbortController | null>(null)
   const operation = useRef<Action | null>(null)
   const deciding = useRef('')
@@ -103,7 +106,12 @@ export function useWarroom() {
     async function check() {
       try {
         const status = await probeHealth(abort.signal)
-        if (!abort.signal.aborted) setHealth(status)
+        if (abort.signal.aborted) return
+        setHealth(status)
+        if (autoFallback.current && mode === 'mock') {
+          autoFallback.current = false
+          notify('检测到后端 BFF 已上线，可切换 demo / agentarts 模式。')
+        }
       } catch {
         if (abort.signal.aborted) return
         setHealth(null)
@@ -118,19 +126,22 @@ export function useWarroom() {
           setSnapshot(null)
           setSnapshotError(false)
           setSeries(null)
+          setSeriesError(false)
           setDocuments([])
           setIncidents([])
+          autoFallback.current = true
           setMode('mock')
           notify('BFF 连接失败，已切换到离线演示。')
         }
       } finally {
         if (!abort.signal.aborted) {
           healthChecked.current = true
-          if (mode !== 'mock') timer = window.setTimeout(check, 10_000)
+          timer = window.setTimeout(check, mode === 'mock' ? 12_000 : 10_000)
         }
       }
     }
     if (!healthChecked.current || mode !== 'mock') void check()
+    else timer = window.setTimeout(check, 12_000)
     return () => { abort.abort(); window.clearTimeout(timer) }
   }, [mode, notify, invalidatePolls, startTrace, stopStream])
 
@@ -160,10 +171,12 @@ export function useWarroom() {
 
   const readReplay = useCallback(async (id: string, signal: AbortSignal) => {
     const events: WarEvent[] = []
-    const replaySignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
-    for await (const event of transport.events(id, false, replaySignal)) events.push(event)
-    replaySignal.throwIfAborted()
-    return events
+    const replay = requestSignal([signal], 10_000)
+    try {
+      for await (const event of transport.events(id, false, replay.signal)) events.push(event)
+      replay.signal.throwIfAborted()
+      return events
+    } finally { replay.dispose() }
   }, [transport])
 
   const reconcileReplay = useCallback(async (id: string, signal: AbortSignal) => {
@@ -191,7 +204,7 @@ export function useWarroom() {
       setTrace((state) => state.id === id && !state.stopped ? { ...state, stopped: Date.now() } : state)
       setRecovering(id)
     }
-    notify(notice, 'error')
+    notify(notice)
   }, [consumeTicket, notify, stopStream])
 
   const commitSnapshot = useCallback((fresh: Snapshot, read: number) => {
@@ -258,9 +271,13 @@ export function useWarroom() {
           const result = await transport.metrics(selection.service, selection.metric, abort.signal)
           if (stale()) return
           setSeries(result)
+          setSeriesError(false)
           failureKeys.current.delete('指标读取失败')
         } catch (error) {
-          if (!stale()) pollError('指标读取失败', error)
+          if (!stale()) {
+            setSeriesError(true)
+            pollError('指标读取失败', error)
+          }
         } finally {
           if (!stale()) metricsTimer = window.setTimeout(loadMetrics, 2000)
         }
@@ -292,7 +309,7 @@ export function useWarroom() {
   const approvals = useMemo(() => {
     const byId = new Map(streamTickets)
     for (const item of snapshot?.pending_approvals ?? []) {
-      if (pending(item) && !consumed.has(item.approval_id)) byId.set(item.approval_id, item)
+      if (pending(item) && !consumed.has(item.approval_id)) byId.set(item.approval_id, { ...byId.get(item.approval_id), ...item })
     }
     return [...byId.values()].filter((item) => !consumed.has(item.approval_id))
       .sort((a, b) => Number(b.incident_id === trace.id) - Number(a.incident_id === trace.id))
@@ -322,7 +339,7 @@ export function useWarroom() {
     stopStream()
     activeStream.current = controller
     if (options.analysis) setAnalysisRunning(true)
-    const signal = AbortSignal.any([parent, controller.signal, ...(options.cancel ? [options.cancel] : [])])
+    const { signal, dispose } = requestSignal([parent, controller.signal, ...(options.cancel ? [options.cancel] : [])])
     let ticket = options.approval
     let terminal = false
     let timer: number | undefined
@@ -352,8 +369,8 @@ export function useWarroom() {
           setIncidents(index)
           terminal = terminalStatuses.has(incident.status)
           if (terminal) needsReplay = true
-          if (incident.status === 'REMEDIATION_FAILED' || incident.status === 'REJECTED') {
-            const outcome: DecisionResult = { ok: incident.status === 'REJECTED', status: incident.status, approval_id: ticket?.approval_id ?? '' }
+          const outcome = incidentOutcome(incident.status, ticket?.approval_id)
+          if (outcome) {
             setTrace((state) => state.id === id && !state.outcome ? { ...state, outcome } : state)
           }
           return terminal || Boolean(ticket && incident.status === 'PENDING_APPROVAL')
@@ -380,6 +397,7 @@ export function useWarroom() {
       })
       return reconnected || needsReplay
     } finally {
+      dispose()
       flush()
       if (!parent.aborted && activeStream.current === controller) {
         activeStream.current = null
@@ -402,16 +420,17 @@ export function useWarroom() {
       return
     }
     const abort = new AbortController()
-    const signal = AbortSignal.any([parent, abort.signal])
+    const { signal } = requestSignal([parent, abort.signal])
     const id = recovering
     async function recover() {
       await reconcileReplay(id, signal)
       if (signal.aborted || activeIncident.current !== id || operation.current) return
+      const timeout = requestSignal([], 150_000)
       try {
-        await followIncident(id, signal, { cancel: AbortSignal.timeout(150_000) })
+        await followIncident(id, signal, { cancel: timeout.signal })
       } catch {
         // Reset or expiry can remove the incident or leave it without a terminal frame.
-      }
+      } finally { timeout.dispose() }
       if (!signal.aborted) setRecovering((current) => current === id ? '' : current)
     }
     void recover()
@@ -420,7 +439,7 @@ export function useWarroom() {
 
   useEffect(() => {
     const parent = lifetime.current?.signal
-    if (!parent || parent.aborted || operation.current || action) return
+    if (!parent || parent.aborted || operation.current || action || trace.historical) return
     const id = pendingToHydrate?.incident_id ?? analyzing?.incident_id
     if (!id || id === activeIncident.current) return
     const record = incidents.find((incident) => incident.incident_id === id)
@@ -433,11 +452,12 @@ export function useWarroom() {
         notify('事故轨迹同步中断 · ' + errorMessage(error), 'error')
       }
     })
-  }, [action, analyzing, followIncident, incidents, mode, notify, pendingToHydrate, reconcileReplay, startTrace])
+  }, [action, analyzing, followIncident, incidents, mode, notify, pendingToHydrate, reconcileReplay, startTrace, trace.historical])
 
   function chooseMode(next: Mode) {
-    if (operation.current || mode === next) return
+    if (operation.current || analysisRunning || mode === next) return
     userSelected.current = true
+    autoFallback.current = false
     if (next === 'mock' || mode === 'mock') {
       invalidatePolls()
       stopStream()
@@ -447,6 +467,7 @@ export function useWarroom() {
       setSelection(nominalSelection)
       setSelectedScenario(defaultScenario)
       setSeries(null)
+      setSeriesError(false)
       setDocuments([])
       setIncidents([])
       knownTickets.current.clear()
@@ -536,6 +557,7 @@ export function useWarroom() {
       setSelection(nominalSelection)
       setSelectedScenario(defaultScenario)
       setSeries(null)
+      setSeriesError(false)
       setSnapshot(null)
       for (const id of knownTickets.current.keys()) consumeTicket(id)
       const read = ++snapshotReads.current
@@ -604,18 +626,31 @@ export function useWarroom() {
       stopStream()
       const events = await readReplay(id, signal)
       signal.throwIfAborted()
-      if (activeIncident.current === id) {
+      if (typeof incident === 'string') {
         setTrace((state) => state.id === id ? { ...state, events: mergeReplay(state.events, events) } : state)
-      } else if (typeof incident !== 'string') {
-        const failed = incident.status === 'REMEDIATION_FAILED'
+      } else {
         startTrace({ ...idleTrace, id, mode: incident.engine_mode ?? incident.mode, events: appendEvents([], events), historical: true,
           started: Date.parse(incident.started_at) || 0, stopped: Date.parse(incident.resolved_at ?? '') || Date.now(),
-          outcome: failed ? { ok: false, status: incident.status, approval_id: '' } : null })
+          outcome: incidentOutcome(incident.status, events.findLast((event) => event.type === 'approval_required')?.data.approval_id) })
       }
       session.current.cursor = createCursor()
       for (const event of events) remember(session.current.cursor, event)
     })
   }, [analysisRunning, approvals.length, perform, readReplay, startTrace, stopStream, trace.id])
+
+  function inspectApproval(ticket: Approval) {
+    const id = ticket.incident_id
+    if (!id || analysisRunning || (!trace.historical && id === trace.id)) return
+    return perform('replay', async (signal) => {
+      const events = await readReplay(id, signal)
+      signal.throwIfAborted()
+      stopStream()
+      const incident = incidents.find((item) => item.incident_id === id)
+      startTrace({ ...idleTrace, id, mode: incident?.engine_mode ?? incident?.mode ?? mode,
+        events: appendEvents([], events), started: Date.parse(incident?.started_at ?? ticket.created_at ?? '') || Date.now() })
+      for (const event of events) remember(session.current.cursor, event)
+    })
+  }
 
   const setService = useCallback((service: string) => setSelection((current) => current.service === service ? current : { ...current, service }), [])
   const setMetric = useCallback((metric: Metric) => setSelection((current) => current.metric === metric ? current : { ...current, metric }), [])
@@ -625,8 +660,8 @@ export function useWarroom() {
 
   return {
     mode, health, snapshot, snapshotError, selection, quickScenario: activeScenario?.id ?? selectedScenario, audits,
-    series: currentSeries, documents, incidents, trace: displayedTrace, sessionEngine, approvals, action, analysisRunning, toast, transport,
-    chooseMode, setService, setMetric, inject, analyze, cancelAnalysis, reset, decide, replayIncident,
+    series: currentSeries, seriesError, documents, incidents, trace: displayedTrace, sessionEngine, approvals, action, analysisRunning, toast, transport,
+    chooseMode, setService, setMetric, inject, analyze, cancelAnalysis, reset, decide, replayIncident, inspectApproval, refreshSnapshot: refreshNow,
     dismissToast: () => { setToast(null); setToastPaused(false) }, setToastPaused,
   }
 }

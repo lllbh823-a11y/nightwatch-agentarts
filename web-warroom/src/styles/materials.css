@@ -1,0 +1,222 @@
+/* Swiss Precision Instrument surfaces, controls, and restrained state motion */
+:root {
+  --radius-panel: 12px;
+  --radius-well: 8px;
+  --radius-control: 6px;
+  --radius-tag: 4px;
+  --radius-dialog: 14px;
+  --ease-swiss: cubic-bezier(.22, 1, .36, 1);
+  --ease-out-expo: cubic-bezier(.23, 1, .32, 1);
+  --overlay-shadow: 0 18px 48px -12px rgb(17 17 19 / .22), 0 4px 12px -2px rgb(17 17 19 / .08);
+  --popover-shadow: 0 12px 32px -8px rgb(17 17 19 / .16), 0 2px 6px rgb(17 17 19 / .06);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5' fill='none' stroke='%232F2F34' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme="aerospace"] {
+  --overlay-shadow: 0 22px 56px -12px rgb(0 0 0 / .72), 0 4px 14px rgb(0 0 0 / .44);
+  --popover-shadow: 0 16px 36px -8px rgb(0 0 0 / .62), 0 2px 8px rgb(0 0 0 / .36);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5' fill='none' stroke='%23D0D2D9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.mission { isolation: isolate; min-height: 100dvh; background: var(--canvas); }
+
+/* Matte architectural surfaces: elevation declared once via crisp 1px borders */
+.panel, .decision-gate {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+/* Overlays carry clean elevation shadow without decorative glass blur */
+.dialog {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--overlay-shadow);
+}
+.more-body, .picker-panel, .toast, .chart-tooltip {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--popover-shadow);
+}
+.chart-tooltip { border-radius: var(--radius-well); }
+.toast { padding: 10px 14px; }
+.toast-error { color: var(--critical); border-color: var(--critical-line); background: var(--critical-bg); }
+
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+.dialog::backdrop { background: var(--scrim); }
+.dialog:not([open]), .dialog:not([open])::backdrop { pointer-events: none; }
+
+/* Crisp rectangular control geometry (no pill soup) */
+button, select, .more-menu > summary, .scenario-picker > summary {
+  border-radius: var(--radius-control);
+}
+
+select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  padding-inline: 11px 30px;
+  border: 1px solid var(--control-line);
+  background-color: var(--surface);
+  background-image: var(--select-chevron);
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  background-size: 12px;
+}
+select:dir(rtl) { background-position: left 10px center; }
+select:enabled:hover { background-color: var(--hover); border-color: var(--ink-meta); }
+
+@supports (appearance: base-select) {
+  select, select::picker(select) { appearance: base-select; }
+  select {
+    align-items: center;
+    gap: 6px;
+    padding-inline: 11px 10px;
+    background-image: none;
+  }
+  select::picker-icon { color: var(--ink-secondary); font-size: .82em; }
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon { transition: rotate 160ms var(--ease-swiss); }
+  }
+  select:open::picker-icon { rotate: 180deg; }
+  select::picker(select) {
+    margin-block-start: 6px;
+    padding: 5px;
+    border-radius: var(--radius-well);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--popover-shadow);
+  }
+  select option {
+    padding: 7px 10px;
+    border-radius: var(--radius-control);
+    gap: 6px;
+    color: var(--ink);
+  }
+  select option:hover, select option:focus-visible { background: var(--selected); color: var(--accent); }
+  select option::checkmark { color: var(--accent); }
+}
+
+:is(button.primary, button.assessment-primary) {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+:is(button.primary:not(:disabled), button.assessment-primary:enabled:not([aria-disabled="true"])):hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+:is(button.primary:not(:disabled), button.assessment-primary:enabled:not([aria-disabled="true"])):active {
+  background: var(--primary-pressed);
+  border-color: var(--primary-pressed);
+}
+
+button.danger-cta:not(:disabled) {
+  color: #FFFFFF;
+  background: var(--critical);
+  border-color: var(--critical);
+}
+button.danger-cta:not(:disabled):hover {
+  filter: brightness(.92);
+}
+
+.tag, .chart-eta { border-radius: var(--radius-tag); }
+.topology-plane, .telemetry-plot, .dialog-evidence, .inspector-section,
+.hit-card, .report-list button, .raw-json pre, .markdown pre {
+  border-radius: var(--radius-well);
+}
+
+/* Crisp recessed segmented control with matte sliding thumb */
+.segments {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--inset);
+}
+.segment-thumb {
+  inset: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.dialog-shell, .inspector-shell, .drawer-shell { overflow: hidden; }
+
+/* Operate-mode restrained motion (150-240ms, zero decorative stage distortion) */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, summary) {
+    transition: background-color 140ms var(--ease-swiss), border-color 140ms var(--ease-swiss), color 140ms ease;
+  }
+  .trace-row {
+    opacity: 1;
+    transform: none;
+    transition: opacity 180ms var(--ease-out-expo), transform 180ms var(--ease-out-expo);
+  }
+  @starting-style {
+    .trace-row { opacity: 0; transform: translateY(4px); }
+  }
+  [data-running] .stage-indicator::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: signal-breathe 2.2s ease-in-out infinite;
+  }
+}
+
+@keyframes signal-breathe {
+  0%, 100% { transform: scale(.78); opacity: .16; }
+  50% { transform: scale(1.22); opacity: .34; }
+}
+
+@supports (transition-behavior: allow-discrete) and (overlay: auto) {
+  @media (prefers-reduced-motion: no-preference) {
+    .dialog {
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 180ms ease, transform 220ms var(--ease-swiss), display 220ms, overlay 220ms;
+      transition-behavior: allow-discrete;
+    }
+    .dialog::backdrop {
+      opacity: 0;
+      transition: opacity 180ms ease, display 220ms, overlay 220ms;
+      transition-behavior: allow-discrete;
+    }
+    .dialog[open], .dialog[open]::backdrop { opacity: 1; }
+    .dialog[open] { transform: none; }
+    @starting-style {
+      .dialog[open], .dialog[open]::backdrop { opacity: 0; }
+      .dialog[open] { transform: translateY(8px); }
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  :root, [data-theme="aerospace"] {
+    --focus: Highlight;
+    --accent: LinkText;
+    --edge-healthy: CanvasText;
+    --edge-degraded: CanvasText;
+    --edge-critical: CanvasText;
+    --plot-line: LinkText;
+    --plot-threshold: CanvasText;
+    --plot-grid: GrayText;
+    --node-fill: Canvas;
+    --ink: CanvasText;
+    --ink-secondary: CanvasText;
+    --ink-meta: CanvasText;
+    --good: CanvasText;
+    --warn: CanvasText;
+    --critical: CanvasText;
+  }
+  button[aria-pressed="true"], .segments > button[aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -2px; }
+  :is(button, .segments > button)[aria-pressed="true"]:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  .eval-tabs button[aria-selected="true"] { border-color: Highlight; }
+  :is(button.primary:not(:disabled), button.assessment-primary:enabled:not([aria-disabled="true"])) { border-color: ButtonText; }
+  select, select::picker(select) { appearance: auto; background-image: none; border-color: ButtonText; padding-inline: 11px; }
+  .stage-indicator { border: 1px solid CanvasText; }
+}

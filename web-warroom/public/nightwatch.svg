@@ -1,6 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <path d="M24 3 42 10v13c0 9-7 17-18 22C13 40 6 32 6 23V10Z" fill="#0a2130" stroke="#22d3ee" stroke-width="2"/>
-  <circle cx="24" cy="23" r="10" stroke="#22d3ee" opacity=".6"/><circle cx="24" cy="23" r="5" stroke="#22d3ee" opacity=".6"/>
-  <path d="M24 23 32 15M24 10v4m0 18v4M11 23h4m18 0h4" stroke="#22d3ee" stroke-width="1.6"/>
-  <circle cx="24" cy="23" r="2" fill="#a5f3fc"/><circle cx="32" cy="15" r="2" fill="#22d3ee"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="shield" x2="1" y2="1">
+      <stop stop-color="#0071E3"/>
+      <stop offset="1" stop-color="#0A84FF"/>
+    </linearGradient>
+    <linearGradient id="silver" x2="0" y2="1">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#CDE6FF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#shield)" stroke="url(#silver)" stroke-width="1.5" d="M24 3 42 9v13c0 10-6.6 17.4-18 23C12.6 39.4 6 32 6 22V9Z"/>
+  <path fill="#005BB5" fill-opacity=".38" stroke="url(#silver)" stroke-width="1.25" d="M24 8 37 12.5V22c0 7.2-4.4 12.9-13 17.5-8.6-4.6-13-10.3-13-17.5v-9.5Z"/>
+  <g fill="none" stroke="url(#silver)" stroke-width="1.5" stroke-linecap="round">
+    <circle cx="24" cy="23" r="8"/>
+    <path d="M24 13v4m0 12v4M14 23h4m12 0h4M24 23l7-7"/>
+  </g>
+  <circle cx="24" cy="23" r="2" fill="#FFFFFF"/>
 </svg>

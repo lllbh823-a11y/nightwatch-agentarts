@@ -23,6 +23,7 @@ CRITICAL_EVENTS = {"approval_required", "incident_resolved", "safety_blocked", "
 SSE_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
 KEEPALIVE = ": keepalive\n\n"
 KEEPALIVE_SEC = 15.0
+MAX_WEBHOOK_ALERTS = 50
 
 
 def utc_now(epoch: float | None = None) -> str:
@@ -100,11 +101,27 @@ class IncidentEventHub:
             (inc["incident_id"], inc) for inc in sorted(incidents or [], key=lambda inc: inc["touched_wall"])
         )
         self.audit_events: deque[dict[str, Any]] = deque(audits or [], maxlen=200)
+        self.webhook_alerts: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.subscribers: dict[str, list[EventSubscription]] = {}
         self.latest_incident_id = next(reversed(self.incidents), None)
         self.incident_limit = incident_limit
         self.queue_size = queue_size
         self.active: set[str] = set()
+
+    def ingest_webhook_alerts(self, alerts: list[dict[str, Any]]) -> None:
+        for alert in alerts:
+            alert_id = alert["alert_id"]
+            if alert["status"] == "resolved":
+                self.webhook_alerts.pop(alert_id, None)
+                continue
+            self.webhook_alerts[alert_id] = alert
+            self.webhook_alerts.move_to_end(alert_id)
+            if len(self.webhook_alerts) > MAX_WEBHOOK_ALERTS:
+                self.webhook_alerts.popitem(last=False)
+
+    def merge_active_alerts(self, arena_alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        arena_ids = {alert.get("alert_id") for alert in arena_alerts}
+        return [*arena_alerts, *(alert for key, alert in self.webhook_alerts.items() if key not in arena_ids)]
 
     def ensure(self, incident_id: str, *, mode: str = "demo") -> dict[str, Any]:
         if incident_id not in self.incidents:

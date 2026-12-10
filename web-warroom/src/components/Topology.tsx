@@ -1,5 +1,4 @@
-import { memo, useId, useRef, useState } from 'react'
-import { GitFork } from 'lucide-react'
+import { memo, useRef, useState } from 'react'
 import { gsap, useMeasure, useMotion, usePackets } from '../motion.ts'
 import type { Edge, NodeStatus, ServiceNode, Topology as TopologyData } from '../services/contract.ts'
 import { Dialog } from './Controls.tsx'
@@ -21,17 +20,16 @@ export const Topology = memo(function Topology({ data, selected, root, surface, 
 }) {
   const plane = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
-  const pattern = useId()
   const [details, setDetails] = useState(false)
   const { width: w, height } = useMeasure(plane)
   const mobile = w < 630
-  const h = mobile ? 244 : height
-  const n = mobile ? Math.min(152, w / 2 - 12) : Math.floor((w - 24 - 3 * 76) / 4)
-  const card = mobile ? 40 : 44
+  const h = mobile ? 264 : height
+  const n = mobile ? Math.min(160, w / 2 - 12) : Math.floor((w - 28 - 3 * 78) / 4)
+  const card = mobile ? 44 : 52
   const columns = (id: string) => {
     const [column, tier, side] = placements[id]
-    return mobile ? [(w / 2 + side * w / 4) - n / 2, 6 + column * 60] :
-      [12 + column * (n + 76), tier === 0 ? (h - card) / 2 : tier < 0 ? 10 : h - 72]
+    return mobile ? [(w / 2 + side * w / 4) - n / 2, 8 + column * 64] :
+      [14 + column * (n + 78), tier === 0 ? (h - card) / 2 : tier < 0 ? 12 : h - card - 28]
   }
   const visible = new Map<string, Node>()
   for (const node of data?.nodes ?? []) visible.set(node.service_id, node)
@@ -55,13 +53,9 @@ export const Topology = memo(function Topology({ data, selected, root, surface, 
   usePackets(svg, w + '/' + h, signature + signal, Boolean(signature && w && !stopped))
   useMotion(svg, (scope) => {
     const corners = scope.querySelectorAll<SVGPathElement>('.lock-corner')
-    const lockBadge = scope.querySelector('.root-badge')
-    const surfaceBadge = scope.querySelector('.surface-badge')
     if (corners.length) gsap.from(corners, {
-      x: (i: number) => i % 2 ? 8 : -8, y: (i: number) => i < 2 ? -8 : 8, duration: .23, ease: 'power4.out',
+      x: (i: number) => i % 2 ? 6 : -6, y: (i: number) => i < 2 ? -6 : 6, duration: .2, ease: 'power3.out',
     })
-    if (lockBadge) gsap.from(lockBadge, { opacity: 0, duration: .15, delay: .07 })
-    if (surfaceBadge) gsap.from(surfaceBadge, { scale: .96, transformOrigin: 'center', duration: .17, delay: .09, ease: 'power3.out' })
   }, [locked, shield, mobile, Boolean(w)])
   function routes(showLabels: boolean) {
     return drawn.map((edge, index) => {
@@ -71,27 +65,36 @@ export const Topology = memo(function Topology({ data, selected, root, surface, 
       const end = ty + card / 2
       const center = tx + n / 2
       const start = sx + n / 2
-      const path = mobile ? `M${start},${sy + card} V${ty - 10} H${center} V${ty}` : `M${x},${y} H${x + 4} V${end} H${tx}`
+      const direction = Math.sign(center - start)
+      const turn = 6 * Math.sign(end - y)
+      const bend = x + 10
+      const path = mobile
+        ? direction === 0 ? `M${start},${sy + card} V${ty}` :
+          `M${start},${sy + card} v4 q0,6 ${6 * direction},6 H${center - 6 * direction} q${6 * direction},0 ${6 * direction},6 V${ty}`
+        : y === end ? `M${x},${y} H${tx}` :
+          `M${x},${y} H${bend - 6} q6,0 6,${turn} V${end - turn} q0,${turn} 6,${turn} H${tx}`
       const tone = edgeTone(edge)
       if (showLabels) return mobile ? null : <g key={index} className={'edge edge-' + tone}>
-        <rect className="edge-pill" x={x + 6} y={end - 24} width="68" height="18" rx="4" />
-        <text x={x + 40} y={end - 11} textAnchor="middle">{latency(edge.p99_latency_ms)}</text>
+        <rect className="edge-pill" x={x + 6} y={end - 25} width="66" height="20" rx="5" />
+        <text x={x + 39} y={end - 11} textAnchor="middle">{latency(edge.p99_latency_ms)}</text>
       </g>
       return <g key={index} className={'edge edge-' + tone} data-packet={tone} aria-hidden="true">
         <path d={path} className="edge-route" />
         <path d={mobile ? `M${center - 3},${ty - 6} l3,5 3,-5` : `M${tx - 6},${end - 3} l5,3 -5,3`} className="edge-arrow" />
-        <circle r="2" className="edge-packet" />
+        <g className="edge-packet"><circle r="5" className="signal-halo" /><circle r="2" /></g>
       </g>
     })
   }
-  return <section className={'panel topology-panel' + (mobile && w ? ' topology-vertical' : '')} data-boot aria-label="因果拓扑">
-    <header className="instrument-heading"><h2><GitFork size={17} />因果拓扑</h2>
-      <div className="topology-status"><span className="legend"><i className="good" />健康 <i className="warn" />降级 <i className="critical" />严重</span><span className="mono">{data ? utc(data.timestamp) + ' UTC' : '等待同步'}</span></div>
+  return <section className={'panel topology-panel' + (mobile && w ? ' topology-vertical' : '')} aria-label="因果拓扑">
+    <header className="instrument-heading">
+      <h2>因果拓扑</h2>
+      <div className="topology-status">
+        <span className="legend"><span><i className="good" />健康</span><span><i className="warn" />降级</span><span><i className="critical" />严重</span></span>
+        <span className="mono">{data ? utc(data.timestamp) + ' UTC' : '等待同步'}</span>
+      </div>
     </header>
     <div ref={plane} className="topology-plane">
       {data && w > 0 ? <svg ref={svg} className="topology" viewBox={`0 0 ${w} ${h}`} role="group" aria-label="服务依赖图">
-        <defs><pattern id={pattern} width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="var(--plot-grid)" /></pattern></defs>
-        <rect width={w} height={h} fill={'url(#' + pattern + ')'} />
         {routes(false)}
         {[...visible.values()].filter((node) => placements[node.service_id]).map((node) => {
           const id = node.service_id
@@ -100,35 +103,43 @@ export const Topology = memo(function Topology({ data, selected, root, surface, 
           const isSurface = id === shield
           const inferred = 'inferred' in node
           const p99 = inferred ? '—' : latency(node.p99_latency_ms)
-          const long = (n < 132 && /^(Payment|Inventory) Service$/i.test(node.display_name)) ||
-            (n < 112 && /^(API Gateway|Order Service)$/i.test(node.display_name))
-          const labelWidth = isLocked ? 94 : 126
-          const badgeX = Math.min(w - labelWidth - 2, Math.max(2, x + (n - labelWidth) / 2)) - x
+          const longTitle = /^(Payment|Inventory) Service$/i.test(node.display_name)
+          const standardTitle = longTitle || /^(API Gateway|Order Service)$/i.test(node.display_name)
+          const long = n < (longTitle ? 136 : 114) && standardTitle
+          const budget = Math.floor((n - 18) / 7.6)
+          const label = !standardTitle && node.display_name.length > budget
+            ? node.display_name.slice(0, Math.max(1, budget - 1)) + '…' : node.display_name
+          const compact = n < 134
+          const labelWidth = isLocked ? 98 : 132
+          const left = placements[id][0] === 0 ? 4 : x - (compact ? 28 : 34)
+          const right = Math.min(w - 4, x + n + (placements[id][0] === 0 ? 18 : 2))
+          const badgeX = Math.max(left, Math.min(right - labelWidth, x + (n - labelWidth) / 2)) - x
+          const badgeY = card + 5
           return <g key={id} transform={`translate(${x} ${y})`} role="button" tabIndex={0} aria-pressed={selected === id}
             aria-label={node.display_name + ' · ' + names[node.status] + ' · P99 ' + p99 + (isLocked ? ' · 根因锁定' : isSurface ? ' · 表象传导，拒绝误杀' : '')}
-            className={`topo-node status-${node.status}${n < 132 ? ' compact-node' : ''}${selected === id ? ' selected' : ''}`}
+            className={`topo-node status-${node.status}${n < 134 ? ' compact-node' : ''}${selected === id ? ' selected' : ''}`}
             onClick={() => focus(id)} onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); focus(id) }
             }}>
             <title>{node.display_name} · {id}</title>
-            <rect y={mobile ? -2 : 0} width={n} height="44" rx="6" fill="transparent" />
-            <rect width={n} height={card} rx="6" className="node-box" />
-            <text x="8" y={long ? 12 : 17} className={'node-title' + (long ? ' split-title' : '')}>
-              {long ? <><tspan>{node.display_name.split(' ')[0]}</tspan><tspan x="8" dy="13">{node.display_name.split(' ')[1]}</tspan></> :
-                (node.display_name.length > Math.floor((n - 16) / 7.4) ? node.display_name.slice(0, Math.max(1, Math.floor((n - 16) / 7.4) - 1)) + '…' : node.display_name)}
+            <rect y={mobile ? -2 : 0} width={n} height={Math.max(44, card)} rx="8" fill="transparent" />
+            <rect width={n} height={card} rx="8" className="node-box" />
+            <text x="10" y={long ? 15 : 22} className={'node-title' + (long ? ' split-title' : '')}>
+              {long ? <><tspan>{label.split(' ')[0]}</tspan><tspan x="10" dy="13">{label.split(' ')[1]}</tspan></> : label}
             </text>
-            <circle cx="10" cy={card - 7} r="2.5" fill="currentColor" />
-            <text x="16" y={card - 3} className="node-state">{names[node.status]}</text>
-            <text x={n - 6} y={card - 3} textAnchor="end" className="node-value">{p99}</text>
+            <circle cx="13" cy={card - 12} r="5" className="signal-halo" />
+            <circle cx="13" cy={card - 12} r="2.75" fill="currentColor" />
+            <text x="22" y={card - 8} className="node-state">{names[node.status]}</text>
+            <text x={n - 10} y={card - 8} textAnchor="end" className="node-value">{p99}</text>
             {isLocked && <g className="target-lock" aria-hidden="true">
-              <path className="lock-corner" d="M-3 7V-3H8" /><path className="lock-corner" d={`M${n - 8} -3H${n + 3}V7`} />
-              <path className="lock-corner" d={`M-3 ${card - 7}V${card + 3}H8`} /><path className="lock-corner" d={`M${n - 8} ${card + 3}H${n + 3}V${card - 7}`} />
+              <path className="lock-corner" d="M-3 8V-3H9" /><path className="lock-corner" d={`M${n - 9} -3H${n + 3}V8`} />
+              <path className="lock-corner" d={`M-3 ${card - 8}V${card + 3}H9`} /><path className="lock-corner" d={`M${n - 9} ${card + 3}H${n + 3}V${card - 8}`} />
             </g>}
             {!mobile && (isLocked || isSurface) && <g className={isLocked ? 'root-badge' : 'surface-badge'}>
-              <rect x={badgeX} y={card + 4} width={labelWidth} height="18" rx="4" />
-              <text x={badgeX + labelWidth / 2} y={card + 17} textAnchor="middle">{isLocked ? '⊕ 根因锁定' : '表象传导 · 拒绝误杀'}</text>
+              <rect x={badgeX} y={badgeY} width={labelWidth} height="20" rx="4" />
+              <text x={badgeX + labelWidth / 2} y={badgeY + 14} textAnchor="middle">{isLocked ? '⊕ 根因锁定' : '表象传导 · 拒绝误杀'}</text>
             </g>}
-            {mobile && (isLocked || isSurface) && <text x={n - 7} y="15" textAnchor="end" className={isLocked ? 'node-lock-icon' : 'node-surface-icon'}>{isLocked ? '⊕' : '◇'}</text>}
+            {mobile && (isLocked || isSurface) && <text x={n - 8} y="16" textAnchor="end" className={isLocked ? 'node-lock-icon' : 'node-surface-icon'}>{isLocked ? '⊕' : '◇'}</text>}
           </g>
         })}
         {routes(true)}
@@ -139,8 +150,9 @@ export const Topology = memo(function Topology({ data, selected, root, surface, 
         {locked && <Tag tone="amber">⊕ 根因锁定 · <BreakableCode value={locked} /></Tag>}
         {shield && <Tag tone="blue">表象传导 · 拒绝误杀 · <BreakableCode value={shield} /></Tag>}
       </div>
-      <span className="mono topology-count">{visible.size} 节点 / {edges.length} 链路</span>
-      <button onClick={() => setDetails(true)} aria-haspopup="dialog" disabled={!data}>节点与链路详情 <span className="topology-selection">· {selectedNode?.display_name ?? selected}</span></button>
+      <button type="button" className="text-button" onClick={() => setDetails(true)} aria-haspopup="dialog" disabled={!data}>
+        查看节点与链路详情 · {selectedNode?.display_name ?? selected}
+      </button>
     </footer>
     {details && <Dialog title="节点与链路详情" close={() => setDetails(false)}>
       <label>遥测服务 <select value={selected} onChange={(event) => focus(event.target.value)}>

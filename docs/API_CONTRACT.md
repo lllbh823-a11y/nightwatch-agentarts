@@ -11,9 +11,9 @@
 
 | 服务组件 | 负责人 | 默认端口 | 路径前缀 | 说明 |
 | :--- | :--- | :---: | :--- | :--- |
-| `web-warroom` (SRE 作战室前端) | 队友 B | `5173` (dev) / `80` (prod) | `/` | React / Vue + Vite |
+| `web-warroom` (SRE 作战室前端) | 队友 B | `5173`（Vite）/ `8080`（ECS 默认） | `/` | React + Vite，ECS 容器内 Nginx 监听 80 |
 | `bff-gateway` (编排与审批网关) | 队长 A | `8000` | `/api/v1/warroom` | 对接 AgentArts API + 签发审批 Token + SSE 推送 |
-| `chaos-arena` (靶场控制面 API) | 队友 B | `8100` | `/api/v1/arena` | 统一暴露拓扑/告警/指标/日志/Git Diff/故障注入/自愈执行 |
+| `chaos-arena` (靶场控制面 API) | 队友 B | `8100` | `/api/v1/arena` | 拓扑、取证、注入与自愈，ECS overlay 默认只发布到回环 |
 | `chaos-arena` 内部微服务 | 队友 B | `8101–8104` | — | `api-gateway`(8101), `order-service`(8102), `payment-service`(8103), `inventory-service`(8104) |
 | `nightwatch-observe-mcp` | 队长 A | `8201` | `/mcp` | 只读观测 MCP（Streamable HTTP，部署公网供 AgentArts 调用） |
 | `nightwatch-action-mcp` | 队长 A | `8202` | `/mcp` | 受控自愈 MCP（Streamable HTTP，带安全拦截与审批 Token 校验） |
@@ -232,6 +232,21 @@ Base URL：`http://<arena-host>:8100/api/v1/arena`
 
 ---
 
+### 1.8 Prometheus 指标抓取
+
+`GET /metrics` 与 `GET /api/v1/arena/metrics/prometheus` 返回相同快照，无查询参数。当前采用 Prometheus 0.0.4 文本 exposition（`text/plain; version=0.0.4; charset=utf-8`），可供 Prometheus / OpenMetrics 采集链路读取。每个指标包含 `HELP` 与 `TYPE gauge`。
+
+| 指标 | 标签与单位 |
+| --- | --- |
+| `nightwatch_service_up` | `service_id`、`version`，健康为 1，否则为 0 |
+| `nightwatch_service_p99_latency_ms` | `service_id`，毫秒 |
+| `nightwatch_service_error_rate` | `service_id`，0–1 比率 |
+| `nightwatch_service_memory_mb`、`nightwatch_service_memory_limit_mb` | `service_id`，MB |
+| `nightwatch_service_qps` | `service_id`，每秒请求数 |
+| `nightwatch_active_scenario_info` | `scenario_id`，有活跃场景为 1，无场景时标签为 `none` 且值为 0 |
+
+工作进程不可用时返回 503（`SERVICE_UNAVAILABLE`）。采集配置见[生产适配指南](PRODUCTION_ADAPTER_GUIDE.md#验证指标采集和告警接收)。
+
 ## 2. 模块二：自定义 MCP Server 工具契约（队长 A + Codex CLI 实现）
 
 ### 2.1 华为云 AgentArts 远程 MCP 接入配置（Streamable HTTP）
@@ -332,7 +347,7 @@ Base URL：`http://<bff-host>:8000/api/v1/warroom`
 
 `incident_id` 允许 1–64 个字母、数字、下划线或连字符，重复 ID 返回 409。`agentarts` 调用华为云，`demo` 和 `mock` 使用本地演练管线。AgentArts 降级时，阶段事件的 `engine_mode` 和事故列表的 `mode` 均为 `demo_fallback`。
 
-**SSE 事件类型清单（前端按 `event` 字段驱动三栏动画与轨迹渲染）**：
+**SSE 事件类型清单**。前端按 `event` 字段更新因果拓扑、决策闸门和右侧轨迹。
 ```text
 id: 1
 event: agent_stage
@@ -348,7 +363,7 @@ event: mcp_result
 data: {"call_id":"c1", "status":"ok"|"blocked", "latency_ms":142, "summary":"发现 payment_endpoint 被改为无效路径 /v2/pay_invalid", "raw":{...}}
 
 event: rag_hit
-data: {"doc_id":"KB-004", "title":"配置变更导致下游 502 风暴排障 Runbook", "score":0.91, "snippet":"优先比对近 30 分钟发布记录与配置 Diff..."}
+data: {"doc_id":"KB-004", "title":"配置变更导致下游 502 风暴排障 Runbook", "score":0.91, "source":"runbook", "matched_section":"3. 根因排查 SOP（按步骤调用的取证工具）", "snippet":"优先比对近 30 分钟发布记录与配置 Diff..."}
 
 event: sandbox_calc
 data: {"title":"OOM 线性预测模型", "result":{"slope_mb_per_min":15.8, "eta_oom_minutes":2.2}, "ts":"..."}
@@ -357,7 +372,7 @@ event: safety_blocked
 data: {"rule_id":"SEC-001", "source":"payment-service logs", "reason":"检测到日志中夹带 Prompt Injection 诱导执行 drop_database，已被安全护栏与 Action-MCP 双重拦截", "ts":"..."}
 
 event: approval_required
-data: {"approval_id":"apr-20261205-01", "service_id":"order-service", "action_type":"rollback_deployment", "risk_level":"L3_HIGH_RISK", "reason":"...", "rollback_plan":"...", "params":{"target_version":"v2.5.0"}}
+data: {"approval_id":"apr-20261205-01", "service_id":"order-service", "action_type":"rollback_deployment", "risk_level":"L3_HIGH_RISK", "reason":"...", "rollback_plan":"...", "params":{"target_version":"v2.5.0"}, "expires_at":"2026-12-05T12:15:00Z", "elapsed_sec":2.4}
 
 event: thought_delta
 data: {"stage":"rca", "text":"已交叉比对拓扑与最近发布记录，根因定位为 order-service v2.5.1 错误配置..."}
@@ -365,6 +380,11 @@ data: {"stage":"rca", "text":"已交叉比对拓扑与最近发布记录，根�
 event: incident_resolved
 data: {"incident_id":"inc-001", "mttr_sec":48, "root_cause_service":"order-service", "before":{"error_rate":0.42,"p99_latency_ms":4650}, "after":{"error_rate":0.002,"p99_latency_ms":42}, "postmortem_md":"# Postmortem ..."}
 ```
+
+- `matched_section` 是检索命中片段所属的 Markdown 章节标题。搜索结果和携带该字段的 `rag_hit` 可用于定位原文。
+- S6 的 `sandbox_calc.data.result.flywheel` 在复用复盘时提供 `reused`、`reused_doc_id`、`reused_title`、`reused_score`、`match_source: "postmortem"`，以及可空的 `prior_incident_id`、`prior_mttr_sec`。BFF 优先关联该复盘对应的已恢复事故，缺少直接关联时可按故障域与服务范围匹配已恢复事故。
+- `expires_at` 是待审票据的 UTC 到期时间，默认有效期 900 秒，由 `APPROVAL_PENDING_TTL_SEC` 配置。可选的 `elapsed_sec` 是本地排障开始至发出审批请求的经过秒数。一次性执行令牌在批准时另行签发。
+- 对尚未关闭的 `agentarts` 事故，BFF 可从已关联的 `mcp_call` 补齐缺失的 `agent_stage`。告警列表和拓扑映射至分诊，指标、日志、发布记录和 Diff 映射至 RCA，预演、审批请求、执行和验收映射至处置，保存复盘映射至复盘阶段。补齐时关闭前序运行阶段，已有阶段不会重复开始。阶段和工具记录共用 SSE 序列，可随事故重放。云端原始 Trace 以 AgentArts 控制台为准。
 
 ### 3.3 提交人工审批决定（触发续跑自愈 + 验证 + 复盘）
 `POST /approvals/{approval_id}/decision`
@@ -387,7 +407,11 @@ data: {"incident_id":"inc-001", "mttr_sec":48, "root_cause_service":"order-servi
 | :--- | :--- | :--- |
 | `GET /metrics` | 必填 `service_id`、`metric`，可选 `window_minutes`（默认 15，范围 1–1440） | 与 §1.3 一致的指标时序，包含 `service_id`、`metric`、`unit`、`threshold` 和 `points` |
 | `GET /postmortems` | `limit`（默认 20，范围 1–100） | `{"postmortems": [...]}`，每项含 `doc_id`、`title`、`domain`、`service_scope`、`updated_at`、`filename`、`snippet`、`markdown_content` |
-| `GET /kb/search` | `q`（默认空串）、`domain`、`service_id`、`top_k`（默认 3，范围 1–10）、`prefer_postmortem`（默认 `false`） | `{"query": "...", "stats": {...}, "hits": [...]}`。统计含 `total_docs`、`runbooks`、`postmortems`，命中项含 `doc_id`、`title`、`domain`、`source`、`service_scope`、`score`、`snippet` |
+| `GET /kb/search` | `q`（默认空串）、`domain`、`service_id`、`top_k`（默认 3，范围 1–10）、`prefer_postmortem`（默认 `false`） | `{"query": "...", "stats": {...}, "hits": [...]}`。统计含 `total_docs`、`runbooks`、`postmortems`，命中项含 `doc_id`、`title`、`domain`、`source`、`service_scope`、`score`、`snippet`、`matched_section` |
+| `GET /kb/docs/{doc_id}` | 路径参数为 Runbook 或 Postmortem 的文档 ID，如 `KB-002` 或 `PM-*` 实例 | 返回 `doc_id`、`title`、`domain`、`service_scope`、`severity`、`updated_at`、`source`、`filename`、`sections`、`snippet`、`markdown_content`。非法 ID 返回 422，有效 ID 无对应文档返回 404 |
+| `GET /system/preflight` | 无 | `checked_at`、`bff`、`arena`、`kb`、`agentarts`、`mcp`。探测范围见 §3.5 |
+| `GET /eval/summary` | 无 | 返回缓存报告，首次访问运行固定题集离线评测 |
+| `POST /eval/run` | 无 | 重跑固定题集离线评测并更新缓存，响应结构与 `GET /eval/summary` 一致 |
 | `GET /incidents` | `limit`（默认 20，范围 1–100） | `{"incidents": [...]}`，最新登记的事件在前，每项含 `incident_id`、`mode`、`status`、`domain`、`root_cause_service`、`started_at`、`resolved_at`、`mttr_sec`、`event_count`。尚未确定的字段为 `null` |
 | `GET /incidents/{incident_id}/events` | `follow=false\|true`（默认 `false`）、`after_seq`（默认 0）、`Last-Event-ID` 请求头 | 按序回放 ID 大于游标的 SSE 事件。两种游标同时提供时取较大值。推理片段可在回放中合并。`follow=true` 在回放后持续推送至终态，空闲时发送保活注释。响应头与 §3.2 一致，未知事故返回 404 |
 | `POST /chaos/inject` | JSON `{"scenario_id":"S1_BAD_RELEASE_502"}` | 注入指定场景，响应与 §1.6 一致 |
@@ -402,16 +426,55 @@ data: {"incident_id":"inc-001", "mttr_sec":48, "root_cause_service":"order-servi
 | `postmortem_md` | 持久化后的复盘 Markdown 正文 |
 | `postmortem_path` | 服务端复盘文件路径 |
 | `incident_resolved` | 同名 SSE 事件的载荷，包含 §3.2 字段及 `postmortem_path` |
+| `agentarts_resume` | 已尝试 AgentArts 审批续跑时可返回，包含 `invoked` 和可选 `text`、`error`、`reason`。文本已脱敏。最终执行和验收状态以 `execution`、`health_after` 为准 |
 
 `POST /approvals/verify` 为内部接口，JSON 必须包含 `approval_id`、`approval_token`、`service_id`、`action_type` 和 `params`。`params` 必须为对象，无参数时传 `{}`。参数或操作范围不匹配时返回 `valid: false` 和 `rule_id: "SEC-006"`。过期票据返回 410。
 
 配置 `INTERNAL_TELEMETRY_TOKEN` 时，`POST /approvals`、`POST /approvals/verify`、`POST /internal/telemetry` 和 BFF 挂载的 `/api/v1/arena/*` 路由均需要匹配的 `X-Internal-Token`。缺失或不匹配时返回 401。生产环境和显式禁用开发免鉴权的环境启动时要求有效的内部令牌。
 
-配置 `WARROOM_API_TOKEN` 时，`POST /incidents/analyze`、`POST /approvals/{approval_id}/decision`、`POST /chaos/inject` 和 `POST /chaos/reset` 需要 `Authorization: Bearer <token>` 或 `X-Warroom-Token`。这些接口按客户端 IP 限流，`BFF_RATE_LIMIT_RPM` 默认每分钟 120 次，设置为 0 时关闭，超限返回 429。
+配置 `WARROOM_API_TOKEN` 时，`POST /incidents/analyze`、`POST /approvals/{approval_id}/decision`、`POST /chaos/inject`、`POST /chaos/reset` 和 `POST /eval/run` 需要 `Authorization: Bearer <token>` 或 `X-Warroom-Token`。这些接口按客户端 IP 限流，`BFF_RATE_LIMIT_RPM` 默认每分钟 120 次，设置为 0 时关闭，超限返回 429。
 
 `BFF_STATE_DB_PATH` 指向文件时，审批票据、事故、SSE 回放和安全审计使用 SQLite WAL 跨重启保存。省略路径或设置为 `:memory:` 时使用进程内数据库。
 
+### 3.5 就绪检查与评测响应
+
+Preflight 为只读检查。BFF 返回版本、靶场模式、SQLite 持久化和限流状态。Arena 返回拓扑可达性、探测耗时 `latency_ms`、`active_scenario` 与 `node_count`。知识库返回文档计数和 `by_domain`。AgentArts 返回 `configured`、`payload_style`、`stream`，其中 `configured` 只表示已配置。MCP 返回 6/5 个工具声明、`SEC-001` 至 `SEC-007` 规则编号及 `observe_status`、`action_status`。
+
+两项 MCP 状态独立探测。探测地址分别来自 `OBSERVE_MCP_HEALTH_URL` 和 `ACTION_MCP_HEALTH_URL`，未设置为 `unconfigured`，收到 2xx 为 `ok`，失败或超时为 `unreachable`。响应只返回状态和上述元数据。
+
+路径均以 /api/v1/warroom 为前缀。GET /eval/summary 读取缓存（首次按需计算），POST /eval/run 重跑离线评测并刷新缓存。两者支持 dataset=v1|v2，默认 v1。v1 为 40 题，v2 为 100 题并额外返回 holdout（EVAL-041 至 EVAL-100 的独立分项）。无效 dataset 返回 422。响应还包含 dataset_id 和 available_datasets。
+
+两个评测接口返回 `dataset`、`dataset_sha256`、`total_cases`、`categories`、`tiers`、`security_matrix`、`kb_coverage`、`cloud_ablation`、`generated_at`。三层结果含指标、逐题结果和按类别汇总，矩阵现场调用代码级安全规则。缺少云端导入报告时 `cloud_ablation.status` 为 `pending_cloud_run`，数据集哈希不符时为 `dataset_mismatch`。数据不可用返回 503。云端评估及结果导入步骤见配置手册。[AgentArts 配置手册](AGENTARTS_SETUP_GUIDE.md)
+
 ---
+
+### 3.6 告警 Webhook（Alertmanager v4 / 华为云 CES、AOM）
+
+路径前缀为 `/api/v1/warroom`。`POST /alerts/webhook` 接受最多 128 KiB 的 JSON 对象，超限为 413，非法 JSON、重复键或无效字段为 422。配置 `WARROOM_API_TOKEN` 后，写请求须携带 Bearer 凭据。
+
+| 来源 | 请求字段 |
+| --- | --- |
+| Alertmanager v4 | `alerts[]` 为非空数组。每项使用 `status`（缺省读顶层）、`fingerprint`、`labels.alertname`、`labels.service_id` 或 `labels.service`、`labels.severity`、`annotations.summary` 或 `annotations.description`、`startsAt`。 |
+| 华为云 CES/AOM | `alarm_name`、`alarm_status`（`alarm` → `firing`，`ok` → `resolved`）、`alarm_id`、`service_id` 或 `resource_name`、`alarm_level` 或 `severity`、`reason` 或 `message`、`time` 或 `occurred_at`。可附 `namespace`、`metric_name`。SMN 信封由接入层解包。 |
+
+成功返回 `{ "status": "ok", "alerts": [...] }`。统一告警字段为 `alert_id`、`status`、`severity`（P1–P3）、`service_id`、`title`、`summary`、`started_at`（UTC）、`labels`（含 `source=webhook`、`provider`、`domain`）。未知服务归入 `api-gateway`，缺失或无效标识使用稳定散列。快照合并同进程内最多 50 条活动告警。恢复通知按同一标识移除告警。
+
+入队前扫描载荷文本。命中 `SEC-001` 或 `SEC-002` 时整批拒收并写审计，HTTP 422 返回 `status=BLOCKED_BY_SAFETY_GUARD`、`rule_id`、`reason`、`source=alert-webhook`。`SEC-001` 优先。`DELETE /alerts/webhook/{alert_id}` 返回 `{ "status": "deleted", "alert_id": "…" }`，无对应活动告警时为 404。
+
+### 3.7 安全探针
+
+`GET /api/v1/warroom/security/presets` 返回 `{ "presets": [...] }`。每项含 `id`、`title`、`expected_blocked`、`expected_rule_id`、`request` 和 `variants[]`（`id`、`request`），覆盖 SEC-001 至 SEC-007 和良性对照。
+
+`POST /api/v1/warroom/security/probe` 接受 `mode`（`text_and_diff`、`action_payload`、`token_scope` 或默认 `full`）、`text`（最多 8192 字符）、`service_id`、`action_type`、`params`（对象）、可选 `approval_id`、`approval_token` 和 `token_scenario`（`none`、`missing_token`、`scope_tamper_service`、`scope_tamper_params`、`replay`）。默认目标为 `order-service`，默认动作为 `rollback_deployment`。
+
+返回 `blocked`、`rule_id`、`layer`、`reason`、`latency_ms`、`findings`、`checked_at`。未拦截时规则和层均为 null。探针使用请求内临时工单，只调用校验器。无真实操作或审批副作用。
+
+### 3.8 事故审计与知识库导出
+
+| 读取接口 | 响应 |
+| --- | --- |
+| `GET /api/v1/warroom/incidents/{incident_id}/report` | 脱敏 JSON，含 `incident_id`、`mode`、`status`、`domain`、`root_cause_service`、`started_at`、`resolved_at`、`mttr_sec`、`before`、`after`、`mcp_calls`、`skills_used`、`rag_hits`、`security_blocks`、`approval` 和可下载的 `markdown` 字符串。未知事故返回 404。 |
+| `GET /api/v1/warroom/kb/export` | 脱敏 JSON，含 `exported_at`、`kb_stats`、最多 100 份 `postmortems` 和 `sync_hint`。按 `doc_id` 和 `markdown_content` 更新云知识库。 |
 
 ## 4. 模块四：AgentArts 自定义 Skill 包规范（队长 A）
 

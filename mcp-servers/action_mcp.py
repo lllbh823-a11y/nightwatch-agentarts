@@ -26,7 +26,8 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
-from common.approval_store import MAX_APPROVAL_TICKETS, InMemoryApprovalStore
+from common.approval_store import DEFAULT_APPROVAL_TTL_SEC, MAX_APPROVAL_TICKETS
+from common.approval_store import InMemoryApprovalStore as _ApprovalStore
 from common.arena_client import ArenaClient
 from common.http_policy import bearer_authorized, resolve_bearer_token, unauthorized
 from common.mcp_protocol import MCPToolSpec, create_mcp_app
@@ -72,6 +73,13 @@ _DOMAIN_PATTERNS = {
 _FRONTMATTER_DOMAIN = re.compile(
     r"""domain:[ \t]*(?:"([a-z-]+)"|'([a-z-]+)'|([a-z-]+))(?:[ \t]+#.*)?[ \t]*"""
 )
+
+
+class InMemoryApprovalStore(_ApprovalStore):
+    """Retain the standalone server's approval store and clock injection point."""
+
+    def _now(self) -> float:
+        return time.monotonic()
 _AUDIT = logging.getLogger("uvicorn.error.nightwatch.action.audit")
 _AUDIT.setLevel(logging.INFO)
 

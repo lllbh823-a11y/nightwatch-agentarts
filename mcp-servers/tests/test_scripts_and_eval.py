@@ -227,3 +227,51 @@ def test_container_configuration_shares_image_and_persists_state():
     assert services["bff-gateway"]["environment"]["BFF_STATE_DB_PATH"] == "/app/data/nightwatch_state.db"
     assert "nightwatch-data:/app/data" in services["bff-gateway"]["volumes"]
     assert services["web-warroom"]["profiles"] == ["full"]
+
+
+def test_ecs_arena_overlay_services_and_preflight():
+    base = yaml.safe_load((REPO_ROOT / "docker-compose.ecs.yml").read_text())["services"]
+    overlay = yaml.safe_load((REPO_ROOT / "docker-compose.arena.yml").read_text())["services"]
+    standalone = yaml.safe_load((REPO_ROOT / "chaos-arena" / "docker-compose.yml").read_text())["services"]
+    assert set(overlay) - set(base) == set(standalone)
+    assert len(set(base) | set(overlay)) == 9
+
+    for name in ("bff-gateway", "observe-mcp", "action-mcp"):
+        assert overlay[name]["environment"] == {
+            "ARENA_MODE": "http",
+            "ARENA_BASE_URL": "http://arena-controller:8100/api/v1/arena",
+            "MOCK_ARENA_BRIDGE_URL": "",
+        }
+        assert overlay[name]["depends_on"] == {"arena-controller": {"condition": "service_healthy"}}
+    env = base["bff-gateway"]["environment"]
+    assert env["OBSERVE_MCP_HEALTH_URL"] == "http://observe-mcp:8201/health"
+    assert env["ACTION_MCP_HEALTH_URL"] == "http://action-mcp:8202/health"
+
+    arena_services = {name: overlay[name] for name in standalone}
+    assert {service["image"] for service in arena_services.values()} == {"nightwatch-chaos-arena:local"}
+    assert {name: service["build"] for name, service in arena_services.items() if "build" in service} == {
+        "api-gateway": "./chaos-arena",
+    }
+    assert overlay["arena-controller"]["depends_on"] == standalone["arena-controller"]["depends_on"]
+    assert overlay["arena-controller"]["ports"] == ["${ARENA_BIND_HOST:-127.0.0.1}:8100:8100"]
+    for name, service in arena_services.items():
+        assert service["init"] is True
+        assert service["mem_limit"] == standalone[name]["mem_limit"]
+        assert service["healthcheck"] == standalone[name]["healthcheck"]
+        assert service.get("command") == standalone[name].get("command")
+        assert service["environment"] == standalone[name]["environment"]
+        assert "networks" not in service  # Uses the same default project network as the backends.
+        if name != "arena-controller":
+            assert "ports" not in service
+
+
+def test_deploy_ecs_documents_and_selects_optional_compose_features():
+    script = (REPO_ROOT / "scripts" / "deploy_ecs.sh").read_text()
+    assert "Usage: $0 [--full] [--arena] | --all" in script
+    assert 'for option in "$@"' in script
+    assert "--full) FULL=true" in script and "--arena) ARENA=true" in script
+    assert "--all) FULL=true; ARENA=true" in script
+    assert 'if "$ARENA"; then COMPOSE+=(-f docker-compose.arena.yml)' in script
+    assert 'if "$FULL"; then COMPOSE+=(--profile full)' in script
+    assert "set -euo pipefail" in script and "umask 077" in script
+    assert "secrets/mcp_config.json" in script and "tokens masked" in script

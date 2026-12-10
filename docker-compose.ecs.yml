@@ -38,6 +38,8 @@ services:
       <<: *arena-env
       MOCK_ARENA_BRIDGE_URL: ""
       BFF_STATE_DB_PATH: /app/data/nightwatch_state.db
+      OBSERVE_MCP_HEALTH_URL: http://observe-mcp:8201/health
+      ACTION_MCP_HEALTH_URL: http://action-mcp:8202/health
     ports:
       - "8000:8000"
     volumes:

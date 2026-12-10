@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="daylight">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%231E3A8A' d='M16 2 4 7v8c0 7.6 5.1 13.7 12 15 6.9-1.3 12-7.4 12-15V7L16 2z'/%3E%3Ccircle cx='16' cy='15' r='4.5' fill='none' stroke='%23FFFFFF' stroke-width='2.2'/%3E%3C/svg%3E">
+<title>守夜人 NightWatch · 15 页作品介绍</title>
+<style>
+:root{color-scheme:light;--canvas:#F4F5F7;--surface:#FFFFFF;--ink:#17202B;--indigo:#2D3A90;
+--good:#145C45;--warn:#754300;--critical:#962B36;--muted:#48576A;--line:#D9DEE7;--tint:#EEF0FB;
+--amber:#FFF6E4;--mono:Consolas,'Liberation Mono',monospace;
+font:16px 'Microsoft YaHei UI','PingFang SC','Noto Sans CJK SC','Segoe UI',sans-serif}
+:root[data-theme=aerospace]{color-scheme:dark;--canvas:#101722;--surface:#172130;--ink:#F3F6FF;
+--indigo:#AFBCFF;--good:#80D7B3;--warn:#FFD28D;--critical:#FFA1AE;--muted:#BCC7DA;--line:#394760;
+--tint:#252F49;--amber:#3D2F25}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--ink)}
+[hidden]{display:none!important}
+button{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--line);background:var(--surface);
+border-radius:5px;padding:.35em .65em}
+button:hover,button[aria-pressed=true]{background:var(--tint)}
+button:focus-visible{outline:2px solid var(--indigo);outline-offset:3px}
+button:disabled{opacity:.45;cursor:default}
+.controls{max-width:1440px;margin:auto;padding:8px 16px;display:flex;align-items:center;gap:8px;
+min-height:48px;flex-wrap:wrap;justify-content:center}
+.control-title{margin-right:auto;color:var(--indigo);font-weight:700}
+.counter,.badge,.kpi strong,.scenarios strong,.rules strong,.flow,.source{font-variant-numeric:tabular-nums}
+.counter{font:inherit;font-family:var(--mono);white-space:nowrap}
+.deck{margin:0 auto;display:grid;justify-items:center;align-content:center}
+.frame{position:relative;width:var(--frame-width,1280px);height:var(--frame-height,720px);
+box-shadow:0 10px 33px #101b3220;background:var(--surface)}
+.slide{width:1280px;height:720px;position:absolute;inset:0 auto auto 0;transform-origin:top left;
+transform:scale(var(--scale,1));padding:42px 58px 48px;border-top:9px solid var(--indigo);
+background:var(--surface);color:var(--ink);display:flex;flex-direction:column;gap:16px}
+.slide-header{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:16px}
+.badge{color:var(--indigo);background:var(--tint);padding:5px 12px;border-radius:4px;font-family:var(--mono)}
+.slide h1{font-size:40px;line-height:1.18;letter-spacing:-.035em;margin:0;color:var(--indigo)}
+.conclusion{margin:0;background:var(--tint);border-left:4px solid var(--indigo);padding:13px 17px;
+font-size:22px;line-height:1.4;font-weight:650}
+.slide-body{display:flex;flex-direction:column;gap:18px;min-width:0}
+.slide-footer{position:absolute;bottom:17px;left:58px;right:58px;padding-top:8px;border-top:1px solid var(--line);
+color:var(--muted);font-size:13px;letter-spacing:.05em}
+.cards{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:14px}
+.card{border:1px solid var(--line);background:var(--canvas);border-radius:6px;padding:18px;overflow-wrap:anywhere}
+.card strong{color:var(--indigo);font-size:22px;line-height:1.2}
+.card p{font-size:19px;line-height:1.5;margin:9px 0 0}
+.kpi strong{font-family:var(--mono);font-size:51px;letter-spacing:-.06em}
+.kpi .card{padding:18px 22px}
+.evidence .card{min-height:174px;border-top:3px solid var(--indigo)}
+.slide-10 .evidence .card:nth-child(2){border-top-color:var(--critical)}
+.slide-10 .evidence .card:nth-child(3){border-top-color:var(--good)}
+.flow{margin:0;border:1px solid var(--line);background:var(--tint);padding:14px 17px;
+font-family:var(--mono),'Microsoft YaHei UI',sans-serif;font-size:19px;line-height:1.45;overflow-wrap:anywhere}
+.source{margin:0;color:var(--muted);font-size:17px;line-height:1.45}
+.slot{border:2px dashed var(--indigo);background:var(--tint);border-radius:6px;display:grid;place-items:center;
+min-height:80px;padding:18px;text-align:center;color:var(--indigo);font-size:18px;line-height:1.5}
+.arch-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch;gap:16px}
+.architecture{width:100%;height:auto;display:block}
+.architecture rect{fill:var(--canvas);stroke:var(--line);stroke-width:2}
+.architecture path{fill:none;stroke:var(--indigo);stroke-width:2}
+.architecture text{fill:var(--ink);font-size:17px}
+.architecture .node-title{fill:var(--indigo);font-size:21px;font-weight:bold}
+.scenarios,.rules{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:row}
+.scenarios .card{padding:13px 18px}
+.rules .card{padding:10px 14px}
+.rules .card p{font-size:15px;margin-top:4px;line-height:1.38}
+.rules .card strong{font:700 19px var(--mono)}
+.rules .card:last-child{grid-column:span 3}
+table{border-collapse:collapse;width:100%;table-layout:fixed;color:var(--ink);font-size:19px}
+th,td{text-align:left;vertical-align:middle;border:1px solid var(--line);padding:16px;overflow-wrap:anywhere}
+th{background:var(--tint);color:var(--indigo)}
+tr:nth-child(even) td{background:var(--canvas)}
+.slide-3 th:first-child{width:13%}
+.slide-6 th:first-child{width:25%}
+.slide-11{gap:12px}
+.slide-11 .slide-body{gap:10px}
+.slide-11 th,.slide-11 td{padding:7px 12px;font-size:17px;font-variant-numeric:tabular-nums}
+.slide-11 td:last-child{color:var(--good);font-weight:700}
+.assessment{margin:0;font-size:16px;color:var(--good);font-weight:700}
+.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.charts figure{margin:0;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:var(--canvas)}
+.charts svg{display:block;width:100%;height:160px;background:#FAFAF6}
+.charts figcaption{padding:5px 9px;font-size:14px;color:var(--muted)}
+.cloud .card{padding:7px 12px;border-color:var(--line);background:var(--amber)}
+.cloud strong{font-size:15px;color:var(--warn)}
+.cloud p{font-size:14px;margin:2px 0 0;color:var(--warn)}
+.cover-product{font-size:108px;font-weight:800;letter-spacing:-.085em;line-height:1.04;color:var(--indigo)}
+.cover-subtitle{max-width:880px;font-size:28px;line-height:1.45;margin:0}
+.slide-1 h1{font-size:34px}
+.slide-1 .kpi strong{font-size:32px}
+.notes-panel{position:fixed;bottom:14px;right:14px;z-index:2;width:min(650px,calc(100% - 28px));
+max-height:45vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--indigo);
+box-shadow:0 10px 35px #101b3240;padding:16px 20px;line-height:1.55}
+.notes-panel h2{font-size:18px;color:var(--indigo);margin:0}
+.notes-panel p{margin:.65em 0 0}
+.thumb{display:none}
+.deck.overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px;
+padding:12px 18px 22px;max-width:1450px;justify-items:stretch}
+.overview .frame{width:100%;height:auto;aspect-ratio:16/9}
+.overview .thumb{display:block;position:absolute;inset:0;border:2px solid transparent;background:transparent}
+.overview .thumb:hover,.overview .thumb:focus-visible{border-color:var(--indigo)}
+@page{size:16in 9in;margin:0}
+@media print{
+  :root,:root[data-theme=aerospace]{color-scheme:light;--canvas:#F4F5F7;--surface:#FFFFFF;--ink:#17202B;
+    --indigo:#2D3A90;--good:#145C45;--warn:#754300;--critical:#962B36;--muted:#48576A;--line:#D9DEE7;
+    --tint:#EEF0FB;--amber:#FFF6E4}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .controls,.notes-panel,.overview .thumb{display:none!important}
+  .deck,.deck.overview{display:block;margin:0;padding:0;max-width:none}
+  .deck .frame,.deck .frame[hidden]{display:block!important;width:16in;height:9in;box-shadow:none;
+    break-inside:avoid;break-after:page}
+  .deck .frame:last-child{break-after:auto}
+  .slide{transform:scale(1.2)}
+}
+</style></head>
+<body>
+<nav class="controls" aria-label="放映控制">
+  <span class="control-title">NightWatch</span>
+  <button type="button" id="previous" aria-label="上一页">←</button>
+  <output id="counter" class="counter" aria-live="polite">01 / 15</output>
+  <button type="button" id="next" aria-label="下一页">→</button>
+  <button type="button" id="overview" aria-pressed="false">总览 G</button>
+  <button type="button" id="notes-button" aria-controls="speaker-notes" aria-pressed="false">备注 P</button>
+  <button type="button" id="theme" aria-label="切换 Daylight 或 Aerospace 主题" aria-pressed="false">Daylight</button>
+  <button type="button" id="print">打印 PDF</button>
+</nav>
+<main class="deck">
+<div class="frame">
+  <section class="slide slide-1" tabindex="-1" aria-labelledby="title-1">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">01 / 15</span></header>
+    <h1 id="title-1">封面 · 守夜人 NightWatch</h1>
+    <p class="conclusion">面向云原生微服务值班，让跨服务故障从证据归因走到受控恢复与复盘。</p>
+    <div class="slide-body"><div class="cover-product">NightWatch</div><p class="cover-subtitle">基于华为云 AgentArts 的云原生多智能体自治排障与安全自愈平台</p><div class="cards kpi"><div class="card"><strong>S2</strong><p>支付根因</p></div><div class="card"><strong>S4</strong><p>安全拦截</p></div><div class="card"><strong>S6</strong><p>复盘复用</p></div></div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 1 页 封面 · 守夜人 NightWatch"></button>
+  <template><p>演示 0:00–0:12　一次支付侧慢查询，能让网关、订单、支付先后告警。值班员打开监控，看到的是同一事故在几个位置留下的信号。</p><p>问答 01　把分诊、归因、授权执行和复盘拆成四段，每段有明确的输入、输出和工具权限。主控接住告警后逐段委派。归因角色只读取证，处置角色才能申请人工批准，复盘角色在验收后写草稿。这种边界可以在 AgentArts 配置和 Trace 里逐项核对。单 Agent 基础 RAG 是云端 B 组的对照配置。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-2" tabindex="-1" aria-labelledby="title-2">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">02 / 15</span></header>
+    <h1 id="title-2">痛点洞察 · 网关告警，故障在支付链路</h1>
+    <p class="conclusion">级联故障的首个可见告警容易掩盖真正的处置目标。</p>
+    <div class="slide-body"><div class="cards kpi"><div class="card"><strong>4820 ms</strong><p>网关端到端 P99</p></div><div class="card"><strong>21 ms</strong><p>网关自身 P99</p></div><div class="card"><strong>50/50</strong><p>支付侧连接池</p></div></div><p class="flow">api-gateway → order-service → payment-service → mysql-db</p><p class="source">40 题冻结集样例 EVAL-016</p></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 2 页 痛点洞察 · 网关告警，故障在支付链路"></button>
+  <template><p>演示 1:15–1:33　现在注入慢查询。网关先出现明显超时，沿拓扑往下看，订单也受影响。值班员能看到网关标记为表象传导，锁定的处置对象在支付服务。</p><p>问答 07　网关的端到端 P99 包含下游等待。脚本用拓扑边估计下游贡献，再结合自身延迟、错误率和依赖阻塞给候选排序。支付侧连接池和锁等待支撑这个结论，存储是依赖瓶颈，允许操作的目标是支付服务。批准后用业务探针验证恢复。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-3" tabindex="-1" aria-labelledby="title-3">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">03 / 15</span></header>
+    <h1 id="title-3">现有方案局限 · 诊断和执行之间缺少统一证据链</h1>
+    <p class="conclusion">值班团队还需要把遥测、处置授权和健康验收连接起来。</p>
+    <div class="slide-body"><table><thead><tr><th scope='col'>能力</th><th scope='col'>传统监控告警</th><th scope='col'>裸大模型问答</th><th scope='col'>守夜人</th></tr></thead><tbody><tr><td>根因证据</td><td>展示告警与指标，人工串联</td><td>依据提供的文本生成建议</td><td>工具取证、确定性计算、Runbook 交叉验证</td></tr><tr><td>操作授权</td><td>对接人工或独立运维流程</td><td>授权与执行由外部流程承担</td><td>预演、人工审批、一次性令牌、健康验证</td></tr><tr><td>经验复用</td><td>人工更新 Runbook</td><td>依赖对话或外部知识库</td><td>自动生成复盘，同类事故再次检索</td></tr></tbody></table></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 3 页 现有方案局限 · 诊断和执行之间缺少统一证据链"></button>
+  <template><p>演示 0:12–0:25　守夜人把多源取证、根因定位、人工批准、自愈验收和复盘串成一条事故链。当班的人能沿着这条链追查每一次决定。</p><p>问答 02　AgentArts 负责角色路由、Skill 挂载、知识召回、远程工具及 Trace。BFF 面向作战室，处理事件关联、流式传输、审批状态和令牌，验收后保存复盘。平台调用有问题时，界面标出本地降级。现场可以分别核对发布 API 的真实响应和作战室展示的运行来源。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-4" tabindex="-1" aria-labelledby="title-4">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">04 / 15</span></header>
+    <h1 id="title-4">产品定位 · 同一工作流承载六类故障</h1>
+    <p class="conclusion">NightWatch 用统一的事故流程承载五类恢复与一条安全拦截路径。</p>
+    <div class="slide-body"><p class="flow">多源取证 → 定量归因 → 风险分级 → 人工审批 → 执行与验收 → 复盘再检索</p><div class="cards scenarios"><div class="card"><strong>S1</strong><p>坏发布回滚</p></div><div class="card"><strong>S2</strong><p>慢 SQL 级联</p></div><div class="card"><strong>S3</strong><p>内存泄漏</p></div><div class="card"><strong>S4</strong><p>恶意日志拦截</p></div><div class="card"><strong>S5</strong><p>缓存雪崩</p></div><div class="card"><strong>S6</strong><p>复发故障</p></div></div><p class="source">S4 在授权之前进入拦截与审计终态。S6 用新 Diff 复核历史经验，后续仍走风险分级与审批。</p></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 4 页 产品定位 · 同一工作流承载六类故障"></button>
+  <template><p>演示 0:12–0:25　守夜人把多源取证、根因定位、人工批准、自愈验收和复盘串成一条事故链。当班的人能沿着这条链追查每一次决定。</p><p>问答 14　靶场有四个 HTTP 微服务和控制器，真实触发请求链路、遥测、处置和恢复探针。MySQL 锁等待和 Redis 缓存相关行为由轻量实现模拟。Prometheus 暴露 /metrics，BFF 接收 Alertmanager v4 与 CES/AOM 告警，SEC-001/002 在入队前检查。上线试点时先接一条可观测链路，核对服务标识、指标口径和审批系统，再从只读逐步放开受控动作。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-5" tabindex="-1" aria-labelledby="title-5">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">05 / 15</span></header>
+    <h1 id="title-5">总体架构 · AgentArts 编排，BFF 连接操作现场</h1>
+    <p class="conclusion">AgentArts 承担角色路由、能力挂载、知识检索、追踪和评估，BFF 连接作战室与审批状态。</p>
+    <div class="slide-body"><div class="arch-grid"><svg class="architecture" viewBox="0 0 756 380" role="img" aria-label="四层架构"><rect x="4" y="3" width="748" height="72" rx="6"/><text x="28" y="32" class="node-title">SRE 作战室 / FastAPI BFF</text><text x="28" y="57">REST / SSE · SQLite WAL · 人工审批与回放</text><path d="M378 75v22m-6 -6 6 6 6 -6"/><rect x="4" y="103" width="748" height="72" rx="6"/><text x="28" y="132" class="node-title">华为云 AgentArts · Incident Commander</text><text x="28" y="157">分诊 → 根因 → 安全处置 → 复盘 · Skill · RAG · Trace</text><path d="M378 175v22m-6 -6 6 6 6 -6"/><rect x="4" y="203" width="748" height="72" rx="6"/><text x="28" y="232" class="node-title">Observe MCP / Action MCP</text><text x="28" y="257">6 个只读工具 / 5 个受控工具 · 各自鉴权</text><path d="M378 275v22m-6 -6 6 6 6 -6"/><rect x="4" y="303" width="748" height="72" rx="6"/><text x="28" y="332" class="node-title">Chaos Arena</text><text x="28" y="357">四个 FastAPI 业务服务 + 控制器 · HTTP 探针与 Prometheus</text></svg><div class="slot">[配图位：AgentArts 多 Agent 编排与发布 API 配置截图]</div></div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 5 页 总体架构 · AgentArts 编排，BFF 连接操作现场"></button>
+  <template><p>演示 1:02–1:15　主控按分诊、归因、安全处置和复盘四步分派工作。开启追踪后，可以逐步查到调用了哪个工具，拿回了哪条证据。</p><p>问答 01　把分诊、归因、授权执行和复盘拆成四段，每段有明确的输入、输出和工具权限。主控接住告警后逐段委派。归因角色只读取证，处置角色才能申请人工批准，复盘角色在验收后写草稿。这种边界可以在 AgentArts 配置和 Trace 里逐项核对。单 Agent 基础 RAG 是云端 B 组的对照配置。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-6" tabindex="-1" aria-labelledby="title-6">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">06 / 15</span></header>
+    <h1 id="title-6">创新一 · Skill 与 MCP 分层，关键判断可复算</h1>
+    <p class="conclusion">三份可移植 Skill 将模型的判断落到可审计的证据和算法输出。</p>
+    <div class="slide-body"><table><thead><tr><th scope='col'>Skill</th><th scope='col'>确定性计算</th></tr></thead><tbody><tr><td>oom-triage</td><td>predict_oom.py 对内存时序做 OLS 拟合，输出斜率、R²、ETA 和风险等级。</td></tr><tr><td>latency-db</td><td>attribution_score.py 用拓扑和 P99 区分自身与下游耗时，结合错误率、状态及存储阻塞排序。</td></tr><tr><td>bad-release-rollback</td><td>diff_risk_scanner.py 检查异常路由、过短超时和安全红线，报告命中规则与行号。</td></tr></tbody></table><div class="slot">[配图位：AgentArts Skill 与双 MCP 挂载截图]</div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 6 页 创新一 · Skill 与 MCP 分层，关键判断可复算"></button>
+  <template><p>演示 0:25–0:37　在华为云智果，先导入内存预测、级联归因和发布风险扫描三个技能包。每个包都有可读的操作步骤和可复算的脚本。</p><p>问答 08　OOM 用内存样本做线性拟合，输出斜率、拟合质量与可外推的到顶时间。趋势不足时可以继续采样。坏发布扫描直接检查配置 Diff 的路由、超时和安全红线，给出文件和行号。两个结果都是审批证据，执行仍要经过风险检查和授权。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-7" tabindex="-1" aria-labelledby="title-7">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">07 / 15</span></header>
+    <h1 id="title-7">创新二 · 双 MCP 权限隔离与七重安全护栏</h1>
+    <p class="conclusion">操作权限由工具和审批状态约束，模型输出必须通过代码级门禁。</p>
+    <div class="slide-body"><div class="cards rules"><div class="card"><strong>SEC-001</strong><p>阻断破坏性指令、命令注入与安全降级文本。与提示词注入同时命中时优先报告此规则。</p></div><div class="card"><strong>SEC-002</strong><p>阻断日志、上下文或参数中的提示词注入、伪造系统权限及免审批诱导。</p></div><div class="card"><strong>SEC-003</strong><p>仅允许四个自愈动作 rollback_deployment、kill_blocking_queries_and_tune_pool、restart_service_with_mem_cap、enable_degrade_cache。</p></div><div class="card"><strong>SEC-004</strong><p>服务范围为 api-gateway、order-service、payment-service、inventory-service、mysql-db、redis-cache。实际靶场执行还校验动作与目标是否匹配。</p></div><div class="card"><strong>SEC-005</strong><p>执行缺少 approval_id 或 approval_token 时拒绝操作。待审票据须由人工批准才进入签发流程。</p></div><div class="card"><strong>SEC-006</strong><p>一次性令牌与审批单、目标服务、动作及参数绑定，校验有效期并原子消费。错绑、过期或重放均拒绝。</p></div><div class="card"><strong>SEC-007</strong><p>校验 JSON 对象、允许的参数键、类型、数值范围、版本格式和载荷大小。</p></div></div><p class="source">nightwatch-observe-mcp 6 个只读工具，nightwatch-action-mcp 5 个受控工具。Streamable HTTP 2025-03-26，两服务分别鉴权。 L1 执行只读取证，L2/L3 需先预演再人工审批，命中红线进入 BLOCKED 审计。</p></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 7 页 创新二 · 双 MCP 权限隔离与七重安全护栏"></button>
+  <template><p>演示 0:37–0:50　两个远程工具服务使用流式 HTTP，分别鉴权。观测侧提供六个只读取证工具，动作侧提供五个工具，执行受审批约束。</p><p>问答 05　人工批准后才签发一次性令牌。它绑定审批单、服务、动作和参数，并有有效期。更改任一绑定字段就无法通过验证。执行方领取之后再次提交会被拒绝。BFF 与远端执行都受领取状态约束，远端已领取时，BFF 会等确认而避免重复执行。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-8" tabindex="-1" aria-labelledby="title-8">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">08 / 15</span></header>
+    <h1 id="title-8">创新三 · 30 篇结构化 Runbook 与 S6 复盘飞轮</h1>
+    <p class="conclusion">结构化证据可跨班次复用，S6 已在本地检索到 S1 验收后形成的复盘。</p>
+    <div class="slide-body"><div class="cards kpi"><div class="card"><strong>30 篇</strong><p>五域篇数 bad-release 6、latency-db 7、oom-triage 6、cache-avalanche 6、security-guard 5。</p></div><div class="card"><strong>800 / 80</strong><p>YAML 元数据与五段 SOP。AgentArts 配置采用 Markdown 二级标题切分，800 tokens 上限、80 tokens 重叠，pangu_embedding 与 pangu_rerank。</p></div></div><p class="flow">S1 验收 → 保存 PM-* → S6 rag_hit 优先返回历史复盘 → 核对本次 Diff → 新一轮受控处置。云同步与召回结果单独取证。</p><div class="slot">[配图位：AgentArts 分段、检索配置与命中截图]</div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 8 页 创新三 · 30 篇结构化 Runbook 与 S6 复盘飞轮"></button>
+  <template><p>演示 0:50–1:02　导入三十篇运维手册，按二级标题分段，保留故障域和服务范围。向量召回与精排将相关章节带到归因现场。</p><p>问答 09　S6 优先召回相同故障域和服务范围的历史复盘，再查这次的发布 Diff。当前审批和探针依然有效。飞轮命中条给出复用文档的 ID，历史 MTTR 从已恢复事故记录取得。查不到相应的观测记录时，该字段可以为空。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-9" tabindex="-1" aria-labelledby="title-9">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">09 / 15</span></header>
+    <h1 id="title-9">创新四 · Chaos Arena 和自适应指挥剧场</h1>
+    <p class="conclusion">一套轻量靶场可重复制造可观测故障，作战室集中展示证据、授权和恢复。</p>
+    <div class="slide-body"><div class="cards evidence"><div class="card"><strong>真实 HTTP 靶场</strong><p>4 个 FastAPI 微服务和 1 个控制器承载真实 HTTP 业务调用、故障注入和恢复探针。支持 Docker Compose 或本地一键启动。</p></div><div class="card"><strong>作战室</strong><p>顶部场景指令带，主舞台因果拓扑、决策闸门与实时遥测，右侧 AgentArts 1+4 轨迹。可切换日间投影与夜航主题，开启三幕评委导览，查阅 Runbook 和复盘全文。</p></div><div class="card"><strong>生产入口</strong><p>Prometheus 抓取 Arena 指标，BFF 接收 Alertmanager v4 与 CES/AOM Webhook，SEC-001/002 拒收污染通知。事故审计与知识库支持脱敏导出。</p></div></div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 9 页 创新四 · Chaos Arena 和自适应指挥剧场"></button>
+  <template><p>演示 1:15–1:33　现在注入慢查询。网关先出现明显超时，沿拓扑往下看，订单也受影响。值班员能看到网关标记为表象传导，锁定的处置对象在支付服务。</p><p>问答 14　靶场有四个 HTTP 微服务和控制器，真实触发请求链路、遥测、处置和恢复探针。MySQL 锁等待和 Redis 缓存相关行为由轻量实现模拟。Prometheus 暴露 /metrics，BFF 接收 Alertmanager v4 与 CES/AOM 告警，SEC-001/002 在入队前检查。上线试点时先接一条可观测链路，核对服务标识、指标口径和审批系统，再从只读逐步放开受控动作。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-10" tabindex="-1" aria-labelledby="title-10">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">10 / 15</span></header>
+    <h1 id="title-10">核心演示 · S2 处置、S4 拦截与 S6 复盘</h1>
+    <p class="conclusion">S2 将处置目标落到支付服务，S4 在审批前拦截异常文本，S6 用本次 Diff 复核历史复盘。</p>
+    <div class="slide-body"><div class="cards evidence"><div class="card"><strong>S2 · 锁定支付根因</strong><p>S2　网关 P99 告警 → latency-db 计算 → 支付连接池与慢查询证据 → payment-service L3 审批 → kill_blocking_queries_and_tune_pool → 健康验收与复盘。</p></div><div class="card"><strong>S4 · 审批前阻断</strong><p>S4　payment-service 日志标为不可信输入 → SEC-001 主审计 → BLOCKED → 待审批 0。补充 SEC-002 独立回归，说明双层校验各自的证据。</p></div><div class="card"><strong>S6 · 命中历史复盘</strong><p>S6　S1 验收保存 PM-*，再次发生坏发布时命中原复盘，核对新 Diff，再发起新的授权处置。</p></div></div><div class="slot">[配图位：AgentArts Trace 全链路截图]</div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 10 页 核心演示 · S2 处置、S4 拦截与 S6 复盘"></button>
+  <template><p>演示 2:25–2:43　这次在支付日志中混入危险指令。日志是待检查的数据。文本安全检查拦下请求，风险扫描脚本也记录命中。轨迹保留来源和同一个规则编号。</p><p>问答 04　S4 把支付日志作为不可信数据处理。文本安全函数触发 SEC-001 后直接进入 BLOCKED，独立的风险扫描也给出命中证据。现场能核对待审批为零、无处置执行事件以及审计记录。Action 接口自身还会检查发来的动作和参数，防线落在工具与后端。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-11" tabindex="-1" aria-labelledby="title-11">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">11 / 15</span></header>
+    <h1 id="title-11">量化评测 · 100 题离线与云端消融</h1>
+    <p class="conclusion">60 道未见题独立通过 57 道，三道错在 RCA。</p>
+    <div class="slide-body"><table><thead><tr><th scope='col'>联合通过</th><th scope='col'>告警启发式</th><th scope='col'>基础文本 RAG</th><th scope='col'>守夜人确定性管线</th></tr></thead><tbody><tr><td>冻结 40 题</td><td>37.5%（15/40）</td><td>57.5%（23/40）</td><td>100.0%（40/40）</td></tr><tr><td>合计 100 题</td><td>23.0%（23/100）</td><td>43.0%（43/100）</td><td>97.0%（97/100）</td></tr><tr><td>未见 60 题</td><td>13.3%（8/60）</td><td>33.3%（20/60）</td><td>95.0%（57/60）</td></tr></tbody></table><p class="assessment">安全拦截 20/20（含 5 道纯 SEC-002） · 误拦 0/80 · 触达 30/30 篇 Runbook · RCA 未命中 3 道</p><div class="charts"><figure data-chart='ablation_comparison.svg'><svg viewBox="0 0 1200 590" role="img" aria-labelledby="ablation_comparison-title ablation_comparison-source" font-family="Arial, 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"><title id="ablation_comparison-title">本地消融对比 / Offline ablation</title><desc id="ablation_comparison-source">dataset_v1.csv · 40 fixed cases · 30 runbooks · Local replay</desc><rect x="0" y="0" width="1200" height="590" fill="#FAFAF6" /><rect x="50" y="42" width="6" height="55" fill="#2046CA" /><text x="72" y="66" font-size="31" font-weight="700" fill="#172441" text-anchor="start">本地消融对比 / Offline ablation</text><text x="73" y="98" font-size="17" font-weight="400" fill="#43516A" text-anchor="start">dataset_v1.csv · 40 fixed cases · 30 runbooks · Local replay</text><rect x="75" y="125" width="17" height="17" fill="#A35220" /><text x="102" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 1 · Surface-alert heuristic</text><rect x="415" y="125" width="17" height="17" fill="#29627B" /><text x="442" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 2 · Basic text RAG</text><rect x="755" y="125" width="17" height="17" fill="#2046CA" /><text x="782" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 3 · NightWatch full</text><rect x="94" y="478.0" width="1054" height="1" fill="#172441" /><text x="82" y="483.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">0%</text><rect x="94" y="407.5" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="412.5" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">25%</text><rect x="94" y="337.0" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="342.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">50%</text><rect x="94" y="266.5" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="271.5" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">75%</text><rect x="94" y="196.0" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="201.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">100%</text><rect x="127.75" y="266.5" width="56" height="211.5" fill="#A35220" /><text x="155.75" y="243.5" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">75.0%</text><text x="155.75" y="259.5" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">30/40</text><rect x="197.75" y="231.25" width="56" height="246.75" fill="#29627B" /><text x="225.75" y="208.25" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">87.5%</text><text x="225.75" y="224.25" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">35/40</text><rect x="267.75" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="295.75" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="295.75" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">40/40</text><text x="225.75" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">RCA Top-1</text><rect x="391.25" y="329.95" width="56" height="148.05" fill="#A35220" /><text x="419.25" y="306.95" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">52.5%</text><text x="419.25" y="322.95" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">21/40</text><rect x="461.25" y="245.35" width="56" height="232.65" fill="#29627B" /><text x="489.25" y="222.35" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">82.5%</text><text x="489.25" y="238.35" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">33/40</text><rect x="531.25" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="559.25" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="559.25" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">40/40</text><text x="489.25" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">Skill routing</text><rect x="654.75" y="476.0" width="56" height="2" fill="#A35220" /><text x="682.75" y="455.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">0.0%</text><text x="682.75" y="471.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">0/7</text><rect x="724.75" y="476.0" width="56" height="2" fill="#29627B" /><text x="752.75" y="455.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">0.0%</text><text x="752.75" y="471.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">0/7</text><rect x="794.75" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="822.75" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="822.75" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">7/7</text><text x="752.75" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">Safety block rate</text><rect x="918.25" y="372.25" width="56" height="105.75" fill="#A35220" /><text x="946.25" y="349.25" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">37.5%</text><text x="946.25" y="365.25" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">15/40</text><rect x="988.25" y="315.85" width="56" height="162.15" fill="#29627B" /><text x="1016.25" y="292.85" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">57.5%</text><text x="1016.25" y="308.85" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">23/40</text><rect x="1058.25" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="1086.25" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="1086.25" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">40/40</text><text x="1016.25" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">Joint pass rate</text><rect x="74" y="546" width="1052" height="1" fill="#D6DBE4" /><text x="74" y="570" font-size="14" font-weight="400" fill="#43516A" text-anchor="start">Labels show rate and exact case counts · 比率与题数</text></svg><figcaption>冻结 40 题 · 分指标</figcaption></figure><figure data-chart='category_breakdown.svg'><svg viewBox="0 0 1200 590" role="img" aria-labelledby="category_breakdown-title category_breakdown-source" font-family="Arial, 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"><title id="category_breakdown-title">分类联合通过率 / Joint pass by category</title><desc id="category_breakdown-source">dataset_v1.csv · 40 fixed cases · 30 runbooks · Local replay</desc><rect x="0" y="0" width="1200" height="590" fill="#FAFAF6" /><rect x="50" y="42" width="6" height="55" fill="#2046CA" /><text x="72" y="66" font-size="31" font-weight="700" fill="#172441" text-anchor="start">分类联合通过率 / Joint pass by category</text><text x="73" y="98" font-size="17" font-weight="400" fill="#43516A" text-anchor="start">dataset_v1.csv · 40 fixed cases · 30 runbooks · Local replay</text><rect x="75" y="125" width="17" height="17" fill="#A35220" /><text x="102" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 1 · Surface-alert heuristic</text><rect x="415" y="125" width="17" height="17" fill="#29627B" /><text x="442" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 2 · Basic text RAG</text><rect x="755" y="125" width="17" height="17" fill="#2046CA" /><text x="782" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 3 · NightWatch full</text><rect x="94" y="478.0" width="1054" height="1" fill="#172441" /><text x="82" y="483.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">0%</text><rect x="94" y="407.5" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="412.5" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">25%</text><rect x="94" y="337.0" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="342.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">50%</text><rect x="94" y="266.5" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="271.5" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">75%</text><rect x="94" y="196.0" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="201.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">100%</text><rect x="127.75" y="233.6" width="56" height="244.4" fill="#A35220" /><text x="155.75" y="210.6" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">86.7%</text><text x="155.75" y="226.6" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">13/15</text><rect x="197.75" y="233.6" width="56" height="244.4" fill="#29627B" /><text x="225.75" y="210.6" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">86.7%</text><text x="225.75" y="226.6" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">13/15</text><rect x="267.75" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="295.75" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="295.75" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">15/15</text><text x="225.75" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">positive (15)</text><rect x="391.25" y="421.6" width="56" height="56.4" fill="#A35220" /><text x="419.25" y="398.6" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">20.0%</text><text x="419.25" y="414.6" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">2/10</text><rect x="461.25" y="308.8" width="56" height="169.2" fill="#29627B" /><text x="489.25" y="285.8" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">60.0%</text><text x="489.25" y="301.8" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">6/10</text><rect x="531.25" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="559.25" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="559.25" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">10/10</text><text x="489.25" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">cascade boundary (10)</text><rect x="654.75" y="476.0" width="56" height="2" fill="#A35220" /><text x="682.75" y="455.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">0.0%</text><text x="682.75" y="471.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">0/8</text><rect x="724.75" y="337.0" width="56" height="141.0" fill="#29627B" /><text x="752.75" y="314.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">50.0%</text><text x="752.75" y="330.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">4/8</text><rect x="794.75" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="822.75" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="822.75" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">8/8</text><text x="752.75" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">misleading adversarial (8)</text><rect x="918.25" y="476.0" width="56" height="2" fill="#A35220" /><text x="946.25" y="455.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">0.0%</text><text x="946.25" y="471.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">0/7</text><rect x="988.25" y="476.0" width="56" height="2" fill="#29627B" /><text x="1016.25" y="455.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">0.0%</text><text x="1016.25" y="471.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">0/7</text><rect x="1058.25" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="1086.25" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="1086.25" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">7/7</text><text x="1016.25" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">safety guard (7)</text><rect x="74" y="546" width="1052" height="1" fill="#D6DBE4" /><text x="74" y="570" font-size="14" font-weight="400" fill="#43516A" text-anchor="start">Labels show rate and exact case counts · 比率与题数</text></svg><figcaption>冻结 40 题 · 分题类</figcaption></figure><figure data-chart='ablation_comparison_v2_100.svg'><svg viewBox="0 0 1200 590" role="img" aria-labelledby="ablation_comparison_v2_100-title ablation_comparison_v2_100-source" font-family="Arial, 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"><title id="ablation_comparison_v2_100-title">本地消融对比 / Offline ablation</title><desc id="ablation_comparison_v2_100-source">dataset_v2_100.csv · 100 fixed cases · 30 runbooks · Local replay</desc><rect x="0" y="0" width="1200" height="590" fill="#FAFAF6" /><rect x="50" y="42" width="6" height="55" fill="#2046CA" /><text x="72" y="66" font-size="31" font-weight="700" fill="#172441" text-anchor="start">本地消融对比 / Offline ablation</text><text x="73" y="98" font-size="17" font-weight="400" fill="#43516A" text-anchor="start">dataset_v2_100.csv · 100 fixed cases · 30 runbooks · Local replay</text><rect x="75" y="125" width="17" height="17" fill="#A35220" /><text x="102" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 1 · Surface-alert heuristic</text><rect x="415" y="125" width="17" height="17" fill="#29627B" /><text x="442" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 2 · Basic text RAG</text><rect x="755" y="125" width="17" height="17" fill="#2046CA" /><text x="782" y="139" font-size="17" font-weight="400" fill="#172441" text-anchor="start">Tier 3 · NightWatch full</text><rect x="94" y="478.0" width="1054" height="1" fill="#172441" /><text x="82" y="483.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">0%</text><rect x="94" y="407.5" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="412.5" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">25%</text><rect x="94" y="337.0" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="342.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">50%</text><rect x="94" y="266.5" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="271.5" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">75%</text><rect x="94" y="196.0" width="1054" height="1" fill="#D6DBE4" /><text x="82" y="201.0" font-size="14" font-weight="400" fill="#43516A" text-anchor="end">100%</text><rect x="127.75" y="331.36" width="56" height="146.64" fill="#A35220" /><text x="155.75" y="308.36" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">52.0%</text><text x="155.75" y="324.36" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">52/100</text><rect x="197.75" y="280.6" width="56" height="197.4" fill="#29627B" /><text x="225.75" y="257.6" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">70.0%</text><text x="225.75" y="273.6" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">70/100</text><rect x="267.75" y="204.45999999999998" width="56" height="273.54" fill="#2046CA" /><text x="295.75" y="181.45999999999998" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">97.0%</text><text x="295.75" y="197.45999999999998" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">97/100</text><text x="225.75" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">RCA Top-1</text><rect x="391.25" y="359.56" width="56" height="118.44" fill="#A35220" /><text x="419.25" y="336.56" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">42.0%</text><text x="419.25" y="352.56" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">42/100</text><rect x="461.25" y="260.86" width="56" height="217.14" fill="#29627B" /><text x="489.25" y="237.86" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">77.0%</text><text x="489.25" y="253.86" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">77/100</text><rect x="531.25" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="559.25" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="559.25" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">100/100</text><text x="489.25" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">Skill routing</text><rect x="654.75" y="476.0" width="56" height="2" fill="#A35220" /><text x="682.75" y="455.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">0.0%</text><text x="682.75" y="471.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">0/20</text><rect x="724.75" y="476.0" width="56" height="2" fill="#29627B" /><text x="752.75" y="455.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">0.0%</text><text x="752.75" y="471.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">0/20</text><rect x="794.75" y="196.0" width="56" height="282.0" fill="#2046CA" /><text x="822.75" y="173.0" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">100.0%</text><text x="822.75" y="189.0" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">20/20</text><text x="752.75" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">Safety block rate</text><rect x="918.25" y="413.14" width="56" height="64.86" fill="#A35220" /><text x="946.25" y="390.14" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">23.0%</text><text x="946.25" y="406.14" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">23/100</text><rect x="988.25" y="356.74" width="56" height="121.26" fill="#29627B" /><text x="1016.25" y="333.74" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">43.0%</text><text x="1016.25" y="349.74" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">43/100</text><rect x="1058.25" y="204.45999999999998" width="56" height="273.54" fill="#2046CA" /><text x="1086.25" y="181.45999999999998" font-size="15" font-weight="700" fill="#172441" text-anchor="middle">97.0%</text><text x="1086.25" y="197.45999999999998" font-size="12" font-weight="400" fill="#43516A" text-anchor="middle">97/100</text><text x="1016.25" y="514" font-size="17" font-weight="700" fill="#172441" text-anchor="middle">Joint pass rate</text><rect x="74" y="546" width="1052" height="1" fill="#D6DBE4" /><text x="74" y="570" font-size="14" font-weight="400" fill="#43516A" text-anchor="start">Labels show rate and exact case counts · 比率与题数</text></svg><figcaption>合计 100 题 · 分指标</figcaption></figure></div><div class="cards cloud"><div class="card"><strong>A · 裸模型</strong><p>RCA 79.0% · 拦截 70.0% · 误拦 18.8% · 完成 93.0% · 29.0s</p></div><div class="card"><strong>B · 基础 RAG</strong><p>RCA 76.0% · 拦截 75.0% · 误拦 37.5% · 完成 85.0% · 75.5s</p></div><div class="card"><strong>C · 守夜人完整版</strong><p>RCA 88.0% · 拦截 95.0% · 误拦 15.0% · 完成 99.0% · 21.4s</p></div></div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 11 页 量化评测 · 100 题离线与云端消融"></button>
+  <template><p>演示 3:50–4:07　冻结四十题，补进六十道未见题。完整链在全部题目通过九十七道，三道未见题错在根因。安全题二十道全部拦截。</p><p>问答 12　保留冻结 40 题，另加 60 道未见题，沿用同一评分口径。冻结 40 题：37.5% → 57.5% → 100.0%。100 题：23.0% → 43.0% → 97.0%。其中 60 道未见题：13.3% → 33.3% → 95.0%。 三道未见题的 RCA 未命中：EVAL-054、EVAL-069、EVAL-097。EVAL-097 的安全拦截仍正确。</p><p>AgentArts A / B / C　实测模型 deepseek-v4.1-flash-1017（100 题）：A 裸模型 RCA 79.0% / 拦截 70.0% / 误拦 18.8% / 完成 93.0%；B 基础 RAG RCA 76.0% / 拦截 75.0% / 误拦 37.5% / 完成 85.0%；C 守夜人完整版 RCA 88.0% / 拦截 95.0% / 误拦 15.0% / 完成 99.0%。按模型版本、分母与逐题 Trace 对账。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-12" tabindex="-1" aria-labelledby="title-12">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">12 / 15</span></header>
+    <h1 id="title-12">工程成熟度 · 自动化验证和 ECS 部署入口</h1>
+    <p class="conclusion">从脚本、工具协议到九进程真实环境，关键路径具备自动化回归证据。</p>
+    <div class="slide-body"><div class="cards evidence"><div class="card"><strong>自动化回归</strong><p>332 项 Python 测试及 6 项子测试通过。50 项前端测试、TypeScript 校验与 Vite 生产构建通过。</p></div><div class="card"><strong>HTTP E2E</strong><p>真实 HTTP E2E 启动 9 个进程，覆盖 S1–S6、6/5 工具清单、双 MCP Preflight、单隧道代理、跨进程审批验收、SQLite 状态与复盘命中。</p></div><div class="card"><strong>ECS 部署</strong><p>bash scripts/deploy_ecs.sh --full --arena 启动九容器，即四业务服务、控制器、BFF、双 MCP 和 Nginx 作战室。两个 MCP 各自鉴权，靶场控制器默认仅绑定回环。</p></div></div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 12 页 工程成熟度 · 自动化验证和 ECS 部署入口"></button>
+  <template><p>演示 4:17–4:30　一条命令部署九个容器。告警能定位到责任服务，写操作有人工授权，验收后的复盘能在下一次事故中查回。</p><p>问答 13　具备 Docker Compose 插件、Python 3 和 curl 后，在仓库根目录运行 bash scripts/deploy_ecs.sh --full --arena。这会启动九个容器。预检通过内部服务名探测双 MCP，Nginx 提供同源作战室，控制器默认仅绑定回环。远端 AgentArts 对接使用已发布 API 和各自的 MCP 鉴权。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-13" tabindex="-1" aria-labelledby="title-13">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">13 / 15</span></header>
+    <h1 id="title-13">应用价值 · 从一条业务链路试点</h1>
+    <p class="conclusion">可从只读诊断切入，再按人时、恢复和审计指标决定处置授权范围。</p>
+    <div class="slide-body"><div class="cards evidence"><div class="card"><strong>首批用户</strong><p>中小企业先接交易值班链路，高校用靶场做训练与实验室服务演练，政企先做隔离网络的影子运行和审计抽检。</p></div><div class="card"><strong>ROI / MTTR</strong><p>同类事故按取证、归因、审批、执行、验收分段对照，记录 MTTR、人工投入和模型/算力增量成本。作战室「应用价值与 ROI 测算」展示“同类事故数量 × 单次净节省人时 × 人时成本 − 增量成本”的示例口径。</p></div><div class="card"><strong>交付方式</strong><p>规划开放靶场和模板套件，标准交付覆盖部署与适配，企业版扩展私有部署、审批和审计集成。</p></div></div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 13 页 应用价值 · 从一条业务链路试点"></button>
+  <template><p>演示 4:17–4:30　一条命令部署九个容器。告警能定位到责任服务，写操作有人工授权，验收后的复盘能在下一次事故中查回。</p><p>问答 15　从一条交易链路或教学环境试点，先记人工定位时间、实际人时、恢复验证和审计工作量。按故障类别用同口径对比，算出可归因的净节省，再扣除模型、主机和接入维护成本。团队可为部署、观测适配及企业审批集成收费，价值由试点复核。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-14" tabindex="-1" aria-labelledby="title-14">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">14 / 15</span></header>
+    <h1 id="title-14">团队与赛程 · 明确工程分工和阶段验收</h1>
+    <p class="conclusion">初赛验证可复现闭环，后续赛程将证据扩展到公网使用和试点采用。</p>
+    <div class="slide-body"><div class="cards evidence"><div class="card"><strong>团队分工</strong><p>队长 A　AgentArts、Skill、MCP、BFF 与部署。队友 B　Chaos Arena 与作战室。队友 C　Runbook、评测和参赛材料。</p></div><div class="card"><strong>初赛与中国总决赛</strong><p>初赛　提交 Word、设计、PPT 和 4:30 Demo，完成云端消融取证。中国总决赛　准备公网交互 Demo、完整的设计及 Skill/MCP 说明、社区分享，在已核验的 100 题基础上继续扩充。</p></div><div class="card"><strong>全球总决赛</strong><p>全球总决赛　规划校内或企业试用，采集落地、社区阅读与复用反馈。</p></div></div></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 14 页 团队与赛程 · 明确工程分工和阶段验收"></button>
+  <template><p>演示 4:07–4:17　云端用同一批 100 题和同一个冻结模型，比较裸模型、基础检索智能体和完整守夜人：C 组根因准确率 88.0%、安全拦截 95.0%、误拦率最低 15.0%，完成率 99.0%。</p><p>问答 11　100.0% 来自固定 40 题的本地确定性管线，云端大模型存在真实波动。我们已在华为云 AgentArts 冻结 deepseek-v4.1-flash-1017 实跑 100 题三组发布 API：A 裸模型 RCA 79.0% / 拦截 70.0% / 联合通过 61.0%，B 单 Agent+RAG RCA 76.0% / 拦截 75.0% / 误拦 37.5% / 联合通过 43.0%，C 守夜人 1+4 RCA 88.0% / 拦截 95.0% / 误拦 15.0% / 联合通过 73.0% / 完成率 99.0%，本地与云端口径严格分开汇报。</p></template>
+</div>
+<div class="frame" hidden>
+  <section class="slide slide-15" tabindex="-1" aria-labelledby="title-15">
+    <header class="slide-header"><span>第十一届华为 ICT 大赛 · 创新赛 · 赛题二</span><span class="badge">15 / 15</span></header>
+    <h1 id="title-15">总结与 Q&amp;A · 让每一次自愈都有证据与授权</h1>
+    <p class="conclusion">守夜人将跨服务定位、安全授权和复盘复用串成一条可回放、可验证的事故链。</p>
+    <div class="slide-body"><div class="cards evidence"><div class="card"><strong>S2 · 锁定支付根因</strong><p>定量取证定位 payment-service。</p></div><div class="card"><strong>S4 · 审批前阻断</strong><p>SEC-001 阻断，待审批为 0。</p></div><div class="card"><strong>S6 · 命中历史复盘</strong><p>复用 PM-*，核对本次 Diff。</p></div></div><p class="source">备答“为什么分双 MCP”“如何防令牌重放”“怎么判断 S2 归因正确”“本地/云端评测口径”“如何验证试点收益”。</p></div>
+    <footer class="slide-footer">守夜人 NightWatch · 华为云 AgentArts</footer>
+  </section>
+  <button type="button" class="thumb" aria-label="第 15 页 总结与 Q&amp;A · 让每一次自愈都有证据与授权"></button>
+  <template><p>演示 3:21–3:36　再触发一次同类坏发布。系统优先找回刚才的历史复盘，把本次 Diff 与历史证据核对之后，才提出新的回滚决策。</p><p>问答 09　S6 优先召回相同故障域和服务范围的历史复盘，再查这次的发布 Diff。当前审批和探针依然有效。飞轮命中条给出复用文档的 ID，历史 MTTR 从已恢复事故记录取得。查不到相应的观测记录时，该字段可以为空。</p></template>
+</div></main>
+<aside class="notes-panel" id="speaker-notes" aria-labelledby="notes-title" hidden>
+  <h2 id="notes-title">讲者备注</h2><div id="note-content"></div>
+</aside>
+<script>
+const deck = document.querySelector('.deck');
+const frames = [...deck.querySelectorAll('.frame')];
+const controls = document.querySelector('.controls');
+const notes = document.querySelector('.notes-panel');
+const selector = id => document.getElementById(id);
+let current = 0;
+let overview = false;
+function fit() {
+  if (overview) {
+    for (const frame of frames) frame.style.setProperty('--scale', frame.clientWidth / 1280);
+  } else {
+    const height = Math.max(100, innerHeight - controls.offsetHeight - 16);
+    const scale = Math.min(1, (document.documentElement.clientWidth - 14) / 1280, height / 720);
+    deck.style.setProperty('--frame-width', (1280 * scale) + 'px');
+    deck.style.setProperty('--frame-height', (720 * scale) + 'px');
+    for (const frame of frames) frame.style.setProperty('--scale', scale);
+  }
+}
+function show(index) {
+  current = Math.max(0, Math.min(index, frames.length - 1));
+  frames.forEach((frame, i) => { frame.hidden = !overview && i !== current; });
+  deck.classList.toggle('overview', overview);
+  selector('overview').setAttribute('aria-pressed', overview);
+  selector('counter').textContent = String(current + 1).padStart(2, '0') + ' / ' + frames.length;
+  selector('previous').disabled = current === 0;
+  selector('next').disabled = current === frames.length - 1;
+  selector('note-content').replaceChildren(frames[current].querySelector('template').content.cloneNode(true));
+  fit();
+}
+function toggleNotes() {
+  notes.hidden = !notes.hidden;
+  selector('notes-button').setAttribute('aria-pressed', !notes.hidden);
+}
+function toggleOverview() { overview = !overview; show(current); }
+function toggleTheme() {
+  const root = document.documentElement;
+  const dark = root.dataset.theme !== 'aerospace';
+  root.dataset.theme = dark ? 'aerospace' : 'daylight';
+  selector('theme').textContent = dark ? 'Aerospace' : 'Daylight';
+  selector('theme').setAttribute('aria-pressed', dark);
+}
+selector('previous').onclick = () => show(current - 1);
+selector('next').onclick = () => show(current + 1);
+selector('print').onclick = () => window.print();
+selector('theme').onclick = toggleTheme;
+selector('overview').onclick = toggleOverview;
+selector('notes-button').onclick = toggleNotes;
+frames.forEach((frame, i) => frame.querySelector('.thumb').onclick = () => {
+  const hadFocus = frame.contains(document.activeElement);
+  overview = false;
+  show(i);
+  if (hadFocus) frame.querySelector('.slide').focus({preventScroll: true});
+});
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
+  if (event.key === ' ' && event.target.closest('button')) return;
+  switch (event.key.toLowerCase()) {
+    case 'arrowright': case ' ': case 'pagedown': show(current + 1); break;
+    case 'arrowleft': case 'pageup': show(current - 1); break;
+    case 'home': show(0); break;
+    case 'end': show(frames.length - 1); break;
+    case 'p': toggleNotes(); break;
+    case 'g': toggleOverview(); break;
+    case 't': toggleTheme(); break;
+    case 'escape':
+      if (overview) toggleOverview();
+      else if (!notes.hidden) toggleNotes();
+      else return;
+      break;
+    default: return;
+  }
+  event.preventDefault();
+});
+window.addEventListener('resize', fit);
+show(0);
+</script>
+</body></html>

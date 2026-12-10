@@ -30,6 +30,7 @@ for _path in (str(REPO_ROOT), str(BFF_DIR), str(MCP_DIR)):
         sys.path.insert(0, _path)
 
 from agentarts_client import AgentArtsClient, AgentArtsError, clean_user_text, fenced_json, redact_text
+from alert_webhook import ALERT_ID, inspect_alert_payload, normalize_alert_payload, read_alert_payload
 from approval_manager import (
     INCIDENT_ID_PATTERN, ApprovalDecisionReq, ApprovalManager, CreateApprovalReq, ResetInterrupted,
     VerifyApprovalReq, env_int,
@@ -40,8 +41,11 @@ from demo_pipeline import stream_demo_pipeline
 from event_hub import (
     KEEPALIVE, KEEPALIVE_SEC, SSE_HEADERS, IncidentEventHub, TERMINAL_INCIDENT_STATUSES, event_frame, utc_now,
 )
+from incident_report import INCIDENT_FIELDS, build_incident_report
 from kb_retriever import StructuredKBRetriever, valid_document_id
 from mock_arena_router import build_mock_arena_router
+from production_redaction import redact_export, redact_export_text
+from security_probe import SECURITY_PRESETS, SecurityProbeReq, run_security_probe
 from state_store import StateStore
 
 WARROOM = "/api/v1/warroom"
@@ -187,6 +191,8 @@ def create_bff_app(
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         if request.url.path.startswith("/api/v1/arena/"):
             return JSONResponse({"error_code": "INVALID_REQUEST", "message": "Invalid Arena request"}, status_code=422)
+        if request.url.path == f"{WARROOM}/security/probe":
+            return JSONResponse({"detail": "Invalid security probe request."}, status_code=422)
         errors = [{key: item[key] for key in ("type", "loc", "msg")} for item in exc.errors()]
         return JSONResponse({"detail": errors}, status_code=422)
 
@@ -246,10 +252,37 @@ def create_bff_app(
         topology, alerts_resp = await asyncio.gather(client.get_topology(), client.get_alerts(status="firing"))
         return {
             "topology": topology,
-            "alerts": alerts_resp.get("alerts", []),
+            "alerts": hub.merge_active_alerts(alerts_resp.get("alerts", [])),
             "pending_approvals": approvals.pending(),
             "security_audits": list(hub.audit_events),
         }
+
+    @app.post(f"{WARROOM}/alerts/webhook", dependencies=mutation)
+    async def ingest_alert_webhook(request: Request) -> Any:
+        generation = approvals.generation
+        payload = await read_alert_payload(request)
+        if blocked := inspect_alert_payload(payload):
+            result = {key: blocked[key] for key in ("status", "rule_id", "reason")}
+            hub.audit({**result, "source": "alert-webhook"})
+            return JSONResponse({**result, "source": "alert-webhook"}, status_code=422)
+        alerts = normalize_alert_payload(payload, lambda value: redact_export_text(value, safe_text))
+        approvals.check_generation(generation)
+        hub.ingest_webhook_alerts(alerts)
+        return {"status": "ok", "alerts": alerts}
+
+    @app.delete(f"{WARROOM}/alerts/webhook/{{alert_id}}", dependencies=mutation)
+    async def delete_alert_webhook(alert_id: str) -> dict[str, Any]:
+        if not ALERT_ID.fullmatch(alert_id) or hub.webhook_alerts.pop(alert_id, None) is None:
+            raise HTTPException(status_code=404, detail="Webhook alert not found")
+        return {"status": "deleted", "alert_id": alert_id}
+
+    @app.post(f"{WARROOM}/security/probe", dependencies=mutation)
+    def security_probe(req: SecurityProbeReq) -> dict[str, Any]:
+        return run_security_probe(req)
+
+    @app.get(f"{WARROOM}/security/presets")
+    async def security_presets() -> dict[str, Any]:
+        return {"presets": SECURITY_PRESETS}
 
     @app.get(f"{WARROOM}/metrics")
     async def warroom_metrics(
@@ -262,6 +295,18 @@ def create_bff_app(
     @app.get(f"{WARROOM}/postmortems")
     async def list_postmortems(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
         return {"postmortems": await asyncio.to_thread(kb.list_postmortems, limit=limit)}
+
+    @app.get(f"{WARROOM}/kb/export")
+    async def export_kb() -> dict[str, Any]:
+        def export() -> dict[str, Any]:
+            return redact_export({
+                "exported_at": utc_now(),
+                "kb_stats": kb.detailed_stats(),
+                "postmortems": kb.list_postmortems(limit=100),
+                "sync_hint": "将各复盘的 markdown_content 保存为 UTF-8 Markdown 文件，按 doc_id 更新华为云 AgentArts 知识库。",
+            }, safe_text)
+
+        return await asyncio.to_thread(export)
 
     @app.get(f"{WARROOM}/kb/search")
     async def search_kb(
@@ -344,38 +389,45 @@ def create_bff_app(
             },
         }
 
-    eval_lock = asyncio.Lock()
-    eval_cache: dict[str, Any] | None = None
+    eval_locks = {dataset: asyncio.Lock() for dataset in ("v1", "v2")}
+    eval_cache: dict[str, dict[str, Any]] = {}
 
-    def compute_eval() -> dict[str, Any]:
-        from scripts.eval_ablation import DEFAULT_DATASET, run_offline
+    def compute_eval(dataset: Literal["v1", "v2"]) -> dict[str, Any]:
+        from scripts.eval_ablation import DEFAULT_DATASET, V2_DATASET, run_offline
 
-        return run_offline(DEFAULT_DATASET)
+        report = run_offline(DEFAULT_DATASET if dataset == "v1" else V2_DATASET)
+        return {**report, "dataset_id": dataset, "available_datasets": list(eval_locks)}
 
-    async def benchmark_summary(*, refresh: bool = False) -> dict[str, Any]:
-        nonlocal eval_cache
-        async with eval_lock:
-            if refresh or eval_cache is None:
+    async def benchmark_summary(dataset: Literal["v1", "v2"], *, refresh: bool = False) -> dict[str, Any]:
+        async with eval_locks[dataset]:
+            if refresh or dataset not in eval_cache:
                 try:
-                    eval_cache = await asyncio.to_thread(compute_eval)
+                    eval_cache[dataset] = await asyncio.to_thread(compute_eval, dataset)
                 except (OSError, ValueError):
                     raise HTTPException(status_code=503, detail="Benchmark data unavailable") from None
-            return eval_cache
+            return eval_cache[dataset]
 
     @app.get(f"{WARROOM}/eval/summary")
-    async def eval_summary() -> dict[str, Any]:
-        return await benchmark_summary()
+    async def eval_summary(dataset: Literal["v1", "v2"] = "v1") -> dict[str, Any]:
+        return await benchmark_summary(dataset)
 
     @app.post(f"{WARROOM}/eval/run", dependencies=mutation)
-    async def eval_run() -> dict[str, Any]:
-        return await benchmark_summary(refresh=True)
+    async def eval_run(dataset: Literal["v1", "v2"] = "v1") -> dict[str, Any]:
+        return await benchmark_summary(dataset, refresh=True)
 
     @app.get(f"{WARROOM}/incidents")
     async def list_incidents(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
         approvals.pending()
         items = sorted(hub.incidents.values(), key=lambda inc: inc["started_wall"], reverse=True)[:limit]
-        fields = ("incident_id", "mode", "status", "domain", "root_cause_service", "started_at", "resolved_at", "mttr_sec")
+        fields = INCIDENT_FIELDS[:-2]
         return {"incidents": [{**{key: item[key] for key in fields}, "event_count": len(item["events"])} for item in items]}
+
+    @app.get(f"{WARROOM}/incidents/{{incident_id}}/report")
+    async def incident_report(incident_id: str) -> dict[str, Any]:
+        record = hub.incidents.get(incident_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        return build_incident_report(record, approvals.incident_approval(incident_id), safe_text)
 
     @app.post(f"{WARROOM}/internal/telemetry", dependencies=internal)
     async def ingest_telemetry(req: InternalTelemetryReq) -> dict[str, Any]:
@@ -425,6 +477,7 @@ def create_bff_app(
         approvals.resetting = True
         try:
             approvals.reset()
+            hub.webhook_alerts.clear()
             return await client.reset_chaos()
         finally:
             approvals.resetting = False

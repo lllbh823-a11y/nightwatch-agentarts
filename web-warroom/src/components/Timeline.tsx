@@ -1,13 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowUpRight, CircuitBoard, Database, FileCode2, Fingerprint, Network, Radar, Radio, ShieldAlert, ShieldCheck, Terminal, Workflow } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { gsap, useMotion } from '../motion.ts'
+import { curatedEvents, toolCalls } from '../presentation.ts'
 import type { Room } from '../presentation.ts'
 import type { Calculation, Finding, Incident, ToolCall, WarEvent } from '../services/contract.ts'
-import { asRecord, asText } from '../services/sse.ts'
+import { asText } from '../services/sse.ts'
 import { agentStages, EngineBadge, stageModel, stageLabel } from './AgentArtsModal.tsx'
 import type { AgentFocus } from './AgentArtsModal.tsx'
-import { Segments } from './Controls.tsx'
 import { BreakableCode, clamp, Deltas, duration, Empty, HitCard, number, percent, RawJson, Tag, utc } from './shared.tsx'
 
 function useEta(data: Calculation, start: number, frozen: number) {
@@ -40,12 +40,25 @@ export function SandboxSummary({ data, title, start, frozen }: { data: Calculati
 
 function Oom({ data, start, frozen }: { data: Calculation; start: number; frozen: number }) {
   const { remaining, fraction } = useEta(data, start, frozen)
+  const slope = data.slope_mb_per_min ?? 0
+  const current = data.current_mb ?? 0
+  const limit = data.memory_limit_mb ?? 0
+  const floor = Math.max(0, current - 5 * slope)
+  const y = (value: number) => 28 - 24 * clamp((value - floor) / Math.max(1, limit - floor))
+  const latest = 4 + 104 * clamp((current - floor) / Math.max(1, limit - floor))
+  const rise = current > 0 && limit > current && slope > .5
   return <div className="oom-widget">
     <div className="oom-gauge">
       <svg viewBox="0 0 100 58" aria-hidden="true"><path d="M8 52a42 42 0 0 1 84 0" pathLength="100" className="gauge-base" /><path d="M8 52a42 42 0 0 1 84 0" pathLength="100" strokeDasharray={(fraction * 100) + ' 100'} className="gauge-value" /></svg>
       <div><strong className="mono">{remaining == null ? '—' : duration(remaining)}</strong><small>距 OOM</small></div>
     </div>
     <dl><div><dt>增长斜率</dt><dd>{number(data.slope_mb_per_min, 1)} MB/min</dd></div><div><dt>拟合 R²</dt><dd>{number(data.r_squared, 3)}</dd></div><div><dt>内存利用</dt><dd>{data.utilization_pct == null ? '—' : number(data.utilization_pct, 1) + '%'}</dd></div></dl>
+    {rise && <svg className="oom-sparkline" viewBox="0 0 112 36" role="img" aria-label={`OLS 线性拟合 · 当前 ${current} MB · 内存上限 ${limit} MB`}>
+      <path d="M4 4H108" className="oom-limit" />
+      <path d={`M4 28L${latest} ${y(current)}`} className="oom-fitted" />
+      <path d={`M${latest} ${y(current)}L108 4`} className="oom-projection" />
+      <circle cx={latest} cy={y(current)} r="2.5" />
+    </svg>}
   </div>
 }
 
@@ -72,7 +85,7 @@ function Findings({ items }: { items: Finding[] }) {
       const location = [summary, count > 1 ? `(×${count})` : ''].filter(Boolean).join(' ')
       return <tr key={key}><th scope="row"><Tag tone={asText(item.rule_id).startsWith('SEC') ? 'red' : 'amber'}>{asText(item.rule_id)}</Tag><small className="mono">{item.severity}</small></th>
         <td>{(item.file || location) && <small className="finding-source mono" title={[item.file, ...locations].filter(Boolean).join(' · ')}>
-          {item.file && <BreakableCode value={item.file} />}{location && <span className="finding-location">{location}</span>}
+          {item.file && <BreakableCode value={item.file} />}{location && <span className="finding-location"> {location}</span>}
         </small>}<BreakableCode value={item.line ?? item.reason ?? '—'} /></td></tr>
     })}
   </tbody></table>
@@ -81,30 +94,34 @@ function Findings({ items }: { items: Finding[] }) {
 export function Sandbox({ data, start, frozen }: { data: Calculation; start: number; frozen: number }) {
   if ('eta_oom_minutes' in data || 'slope_mb_per_min' in data) return <Oom data={data} start={start} frozen={frozen} />
   if (data.ranked_services?.length) {
-    const max = Math.max(1, ...data.ranked_services.map((item) => item.attribution_score))
     return <div className="attribution">
-      {data.ranked_services.map((item) => <div className={'rank-row' + (item.service_id === data.top_root_cause_service ? ' rank-root' : '')} key={item.service_id}>
-        <div><BreakableCode value={item.service_id} /><b>{number(item.attribution_score, 1)}</b></div>
-        <div className="rank-track"><i style={{ width: percent(clamp(item.attribution_score / max)) }} /></div>
-        {(item.self_latency_ms != null || item.error_rate != null) && <small className="mono">自耗时 {number(item.self_latency_ms)} ms · 错误 {percent(item.error_rate)}</small>}
-      </div>)}
+      <div className="rank-legend"><span>自身耗时</span><span>下游传导</span></div>
+      {data.ranked_services.map((item) => {
+        const share = item.self_latency_share ?? (item.self_latency_ms != null && item.p99_latency_ms ? item.self_latency_ms / item.p99_latency_ms : undefined)
+        const infra = data.infra_bottlenecks?.includes(item.service_id)
+        const propagated = !item.is_infra && (item.p99_latency_ms ?? 0) >= 500 && share != null && share <= .25
+        return <div className={'rank-row' + (item.service_id === data.top_root_cause_service ? ' rank-root' : '')} key={item.service_id}>
+          <div><BreakableCode value={item.service_id} />{infra && <Tag tone="amber">基础设施瓶颈</Tag>}{propagated && <Tag tone="blue">表象传导</Tag>}<b>{number(item.attribution_score, 1)}</b></div>
+          {share != null && <div className="rank-track" role="img" aria-label={`自身耗时 ${percent(share)}，下游传导 ${percent(1 - share)}`}><i style={{ width: percent(clamp(share)) }} /></div>}
+          <small className="mono">P99 {number(item.p99_latency_ms)} ms · 自耗时 {number(item.self_latency_ms)} ms{share != null && ' / ' + percent(share)} · 错误率 {percent(item.error_rate)}</small>
+        </div>
+      })}
     </div>
   }
   if (data.findings) return data.findings.length ? <Findings items={data.findings} /> : <p>规则扫描通过。</p>
   return <RawJson value={data} />
 }
 
-function TraceRow({ icon, tone, time, title, children }: { icon: ReactNode; tone: string; time: number | string; title: ReactNode; children?: ReactNode }) {
+function TraceRow({ tone, time, title, children }: { tone: string; time: number | string; title: ReactNode; children?: ReactNode }) {
   return <li className={'trace-row trace-' + tone}>
-    <div className="trace-icon">{icon}</div>
+    <span className="trace-node" aria-hidden="true" />
     <article className="trace-card"><header><strong>{title}</strong><time>{utc(time)}</time></header>{children}</article>
   </li>
 }
 
-function ToolServer({ call }: { call?: ToolCall }) {
-  if (!call) return null
-  const write = asText(call.server).includes('action')
-  return <Tag tone={write ? 'amber' : 'cyan'}>{write ? 'ACTION-MCP 受控写' : 'OBSERVE-MCP 只读'}</Tag>
+function toolLabel(call?: ToolCall) {
+  if (!call) return ''
+  return asText(call.server).includes('action') ? 'Action-MCP 受控写' : 'Observe-MCP 只读'
 }
 
 const EventCard = memo(function EventCard({ item, call, activeApproval, onApproval, onEvidence, curated, frozen }: { item: WarEvent; call?: ToolCall; activeApproval: boolean; onApproval: (id: string) => void; onEvidence: (item?: Extract<WarEvent, { type: 'sandbox_calc' }>) => void; curated: boolean; frozen: number }) {
@@ -112,99 +129,103 @@ const EventCard = memo(function EventCard({ item, call, activeApproval, onApprov
   const { data } = item
   switch (item.type) {
     case 'agent_stage':
-      return <TraceRow icon={<Workflow size={15} />} time={time} tone="cyan" title={asText(item.data.agent_name)}><div className="trace-meta"><code>{asText(item.data.stage).toUpperCase()}</code><Tag tone={item.data.status === 'done' ? 'green' : 'cyan'}>{item.data.status === 'done' ? '已完成' : '执行中'}</Tag></div></TraceRow>
+      return <TraceRow time={time} tone={item.data.status === 'done' ? 'green' : 'cyan'} title={asText(item.data.agent_name)}>
+        <div className="trace-meta">
+          <Tag tone={item.data.status === 'done' ? 'green' : 'blue'}>{item.data.status === 'done' ? '已完成' : '执行中'}</Tag>
+          <code>{asText(item.data.stage).toUpperCase()}</code>
+        </div>
+      </TraceRow>
     case 'skill_loaded':
-      return <TraceRow icon={<CircuitBoard size={15} />} time={time} tone="cyan" title="Skill 已加载"><code className="trace-skill">{item.data.skill_name}</code><p>{item.data.reason}</p></TraceRow>
+      return <TraceRow time={time} tone="cyan" title={<>加载技能 <BreakableCode value={item.data.skill_name} /></>}>
+        {item.data.reason && <p>{item.data.reason}</p>}
+      </TraceRow>
     case 'mcp_call':
-      return <TraceRow icon={<Terminal size={15} />} time={time} tone={asText(item.data.server).includes('action') ? 'amber' : 'cyan'} title={<BreakableCode value={item.data.tool} />}>
-        <div className="trace-meta"><ToolServer call={item.data} /><BreakableCode value={item.data.call_id} /></div><RawJson value={item.data.args} />
+      return <TraceRow time={time} tone={asText(item.data.server).includes('action') ? 'amber' : 'cyan'} title={<BreakableCode value={item.data.tool} />}>
+        <div className="trace-meta"><span>{toolLabel(item.data)}</span><BreakableCode value={item.data.call_id} /></div>
+        <RawJson value={item.data.args} />
       </TraceRow>
     case 'mcp_result': {
       const tool = call
       const isBlocked = item.data.status !== 'ok'
-      return <TraceRow icon={<Terminal size={15} />} time={time} tone={isBlocked ? 'red' : 'muted'} title={<BreakableCode value={tool?.tool ?? item.data.call_id} />}>
-        <div className="trace-meta"><ToolServer call={tool} /><Tag tone={isBlocked ? 'red' : 'green'}>{item.data.status}</Tag>{item.data.latency_ms != null && <code>{item.data.latency_ms} ms</code>}</div>
-        {item.data.summary && <p>{item.data.summary}</p>}{item.data.raw !== undefined && <RawJson value={item.data.raw} />}
+      const serverName = toolLabel(tool)
+      return <TraceRow time={time} tone={isBlocked ? 'red' : 'muted'} title={<BreakableCode value={tool?.tool ?? item.data.call_id} />}>
+        <div className="trace-meta">
+          {isBlocked ? <Tag tone="red">{item.data.status}</Tag> : serverName && <span>{serverName}</span>}
+          {item.data.latency_ms != null && <code>{item.data.latency_ms} ms</code>}
+        </div>
+        {item.data.summary && <p>{item.data.summary}</p>}
+        {item.data.raw !== undefined && <RawJson value={item.data.raw} />}
       </TraceRow>
     }
     case 'rag_hit':
-      return <TraceRow icon={<Database size={15} />} time={time} tone={item.data.source === 'postmortem' ? 'gold' : 'blue'} title="知识检索命中"><HitCard hit={item.data} /></TraceRow>
+      return <TraceRow time={time} tone={item.data.source === 'postmortem' ? 'gold' : 'blue'} title="知识检索命中"><HitCard hit={item.data} /></TraceRow>
     case 'sandbox_calc':
-      return <TraceRow icon={<FileCode2 size={15} />} time={time} tone="cyan" title={item.data.title}>
+      return <TraceRow time={time} tone="cyan" title={item.data.title}>
         {curated ? <p><SandboxSummary data={item.data.result} title={item.data.title} start={typeof time === 'string' ? Date.parse(time) || item.receivedAt : time} frozen={frozen} /></p>
           : <Sandbox data={item.data.result} start={typeof time === 'string' ? Date.parse(time) || item.receivedAt : time} frozen={frozen} />}
-        <button className="text-button jump" onClick={() => onEvidence(item)}>查看闸门证据 <ArrowUpRight size={14} /></button>
+        <button type="button" className="text-button jump" onClick={() => onEvidence(item)}>查看闸门证据 <ArrowUpRight size={14} /></button>
       </TraceRow>
     case 'safety_blocked':
-      return <TraceRow icon={<ShieldAlert size={15} />} time={time} tone="red" title="安全红线已拦截"><div className="trace-meta"><Tag tone="red">{item.data.rule_id}</Tag><BreakableCode value={item.data.source ?? '—'} /></div><p>{item.data.reason}</p></TraceRow>
+      return <TraceRow time={time} tone="red" title="安全红线已拦截">
+        <div className="trace-meta"><Tag tone="red">{item.data.rule_id}</Tag><BreakableCode value={item.data.source ?? '—'} /></div>
+        <p>{item.data.reason}</p>
+      </TraceRow>
     case 'approval_required':
-      return <TraceRow icon={<Fingerprint size={15} />} time={time} tone={item.data.risk_level === 'L3_HIGH_RISK' ? 'red' : 'amber'} title="请求人工审批">
-        <div className="trace-meta"><Tag tone={item.data.risk_level === 'L3_HIGH_RISK' ? 'red' : 'amber'}>{item.data.risk_level}</Tag></div>
-        <p><BreakableCode value={item.data.service_id} /> · {item.data.reason}</p>
-        {activeApproval && <button className="text-button jump" onClick={() => onApproval(item.data.approval_id)}>定位审批闸门 <ArrowUpRight size={14} /></button>}
+      return <TraceRow time={time} tone={item.data.risk_level === 'L3_HIGH_RISK' ? 'red' : 'amber'} title="请求人工审批">
+        <div className="trace-meta"><Tag tone={item.data.risk_level === 'L3_HIGH_RISK' ? 'red' : 'amber'}>{item.data.risk_level}</Tag><BreakableCode value={item.data.service_id} /></div>
+        <p>{item.data.reason}</p>
+        {activeApproval && <button type="button" className="text-button jump" onClick={() => onApproval(item.data.approval_id)}>定位审批闸门 <ArrowUpRight size={14} /></button>}
       </TraceRow>
     case 'thought_delta':
-      return <TraceRow icon={<Radar size={15} />} time={time} tone="muted" title="研判记录"><blockquote>{asText(item.data.text) || '研判记录为空'}</blockquote></TraceRow>
+      return <TraceRow time={time} tone="muted" title="研判记录"><blockquote>{asText(item.data.text) || '研判记录为空'}</blockquote></TraceRow>
     case 'incident_resolved':
-      return <TraceRow icon={<ShieldCheck size={15} />} time={time} tone="green" title="事故闭环"><div className="trace-meta"><BreakableCode value={item.data.root_cause_service} /><Tag tone="green">已恢复</Tag></div><Deltas before={item.data.before} after={item.data.after} mttr={item.data.mttr_sec} /></TraceRow>
+      return <TraceRow time={time} tone="green" title="事故闭环">
+        <div className="trace-meta"><Tag tone="green">已恢复</Tag><BreakableCode value={item.data.root_cause_service} /></div>
+        <Deltas before={item.data.before} after={item.data.after} mttr={item.data.mttr_sec} />
+      </TraceRow>
     default:
-      return <TraceRow icon={<Radio size={15} />} time={time} tone="muted" title="AgentArts 遥测"><RawJson value={data} /></TraceRow>
+      return <TraceRow time={time} tone="muted" title="AgentArts 遥测"><RawJson value={data} /></TraceRow>
   }
 })
 
-function curatedEvents(events: WarEvent[], calls: Map<string, ToolCall>) {
-  const latest = new Map<string, WarEvent>()
-  const keep = new Set<WarEvent>()
-  for (const event of events) {
-    if (event.type === 'sandbox_calc') latest.set('calc/' + event.data.title, event)
-    if (event.type === 'rag_hit') latest.set('doc/' + event.data.doc_id, event)
-    if (event.type === 'approval_required' || event.type === 'safety_blocked' || event.type === 'incident_resolved') keep.add(event)
-    if (event.type !== 'mcp_result') continue
-    if (event.data.status !== 'ok') { keep.add(event); continue }
-    const tool = calls.get(event.data.call_id)?.tool
-    const raw = asRecord(event.data.raw)
-    const nonempty = (value: unknown) => Array.isArray(value) && value.length > 0
-    if (tool === 'list_active_alerts' && nonempty(raw.alerts)) latest.set('alerts', event)
-    if (tool && ['query_metrics', 'fetch_service_logs', 'get_recent_deployments'].includes(tool) &&
-      (nonempty(raw.points) || nonempty(raw.samples) || nonempty(raw.logs) || nonempty(raw.deployments) || event.data.summary)) latest.set('read', event)
-  }
-  latest.forEach((event) => keep.add(event))
-  return events.filter((event) => keep.has(event))
-}
-
 function Orchestration({ room, onInspector }: { room: Room; onInspector: (focus: AgentFocus) => void }) {
   const { trace } = room
-  const states = stageModel(trace, room.approvals.some((ticket) => ticket.incident_id === trace.id))
+  const states = stageModel(trace, room.approvals.some((ticket) => ticket.incident_id === trace.id), room.sessionEngine)
   const root = useRef<HTMLDivElement>(null)
   const active = Object.entries(states.stages).filter(([, state]) => state === 'running').map(([id]) => id).join('/')
   useMotion(root, (element) => {
     if (trace.historical || trace.stopped) return
     const indicators = element.querySelectorAll('[data-running] .stage-indicator')
-    if (indicators.length) gsap.from(indicators, { x: -4, opacity: .35, duration: .32, ease: 'power3.out' })
+    if (indicators.length) gsap.from(indicators, { scale: .75, opacity: .4, duration: .24, ease: 'power3.out' })
   }, [active, states.commander, trace.historical, trace.stopped])
+
   return <div className="orchestration" ref={root}>
     <header className="orchestration-head">
-      <button className="text-button" onClick={() => onInspector('overview')} data-boot-mark><Network size={16} /><h2>AgentArts <code>1 + 4</code></h2></button>
+      <button type="button" className="orchestration-trigger" onClick={() => onInspector('overview')} aria-haspopup="dialog">
+        <h2>AgentArts <code>1 + 4</code></h2>
+      </button>
       <EngineBadge status={room.sessionEngine} />
     </header>
-    <button className="commander" onClick={() => onInspector('commander')} data-running={states.commander === 'running' && !trace.stopped ? '' : undefined}>
-      <span><i className={'stage-indicator stage-' + (states.commander ?? 'idle')} />Incident Commander</span><small>{stageLabel(states.commander, trace)}</small>
-    </button>
-    <div className="stage-tiles">{agentStages.map(({ stage, name, label, short }) => {
-      const status = states.stages[stage]
-      const state = stageLabel(status, trace)
-      return <button key={stage} onClick={() => onInspector(stage)} aria-label={name + ' · ' + state}
-        data-running={status === 'running' && !trace.stopped ? '' : undefined} className={'tile stage-' + (status ?? 'idle')}>
-        <strong>{label} <i className={'stage-indicator stage-' + (status ?? 'idle')} /></strong><small>{state === '待命' || state === '未记录' ? short : state}</small>
-      </button>
-    })}</div>
+    <div className="stage-pipeline" role="group" aria-label="多智能体编排阶段">
+      {agentStages.map(({ stage, name, label }) => {
+        const status = states.stages[stage]
+        const stateText = stageLabel(status, trace)
+        return <button key={stage} type="button" onClick={() => onInspector(stage)}
+          aria-label={name + ' · ' + stateText} title={name + ' · ' + stateText}
+          data-running={status === 'running' && !trace.stopped ? '' : undefined}
+          className={'pipeline-step stage-' + (status ?? 'idle')}>
+          <i className={'stage-indicator stage-' + (status ?? 'idle')} aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+      })}
+    </div>
   </div>
 }
 
 export function ReplayControl({ room, after }: { room: Room; after?: () => void }) {
   const { trace, incidents, approvals, action, analysisRunning } = room
   const busy = Boolean(action) || analysisRunning
-  if (approvals.length && trace.id) return <button disabled={busy} onClick={() => { after?.(); void room.replayIncident(trace.id) }}>回放当前事故</button>
+  if (approvals.length && trace.id) return <button type="button" disabled={busy} onClick={() => { after?.(); void room.replayIncident(trace.id) }}>回放当前事故</button>
   return <select aria-label="回放历史事故" value={trace.historical ? trace.id : ''} disabled={busy || Boolean(approvals.length) || !incidents.length}
     onChange={(event) => {
       const incident = incidents.find((item) => item.incident_id === event.target.value)
@@ -229,41 +250,51 @@ export const Timeline = memo(function Timeline({ room, onApproval, onEvidence, o
   const [fresh, setFresh] = useState(0)
   const { trace, approvals } = room
   const { events, id: current, historical } = trace
-  const prior = useRef({ events, current })
-  const calls = useMemo(() => {
-    const index = new Map<string, ToolCall>()
-    for (const event of events) if (event.type === 'mcp_call') index.set(event.data.call_id, event.data)
-    return index
-  }, [events])
-  const shown = useMemo(() => filter === 'all' ? events : curatedEvents(events, calls), [filter, events, calls])
-  const busy = room.analysisRunning || room.action === 'approve' || room.action === 'replay'
+  const calls = useMemo(() => toolCalls(events), [events])
+  const receiving = room.analysisRunning || room.action === 'approve'
+  const cloud = room.sessionEngine === 'cloud'
+  const shown = useMemo(() => filter === 'all' ? events : curatedEvents(events, calls, cloud, receiving), [filter, events, calls, cloud, receiving])
+  const prior = useRef({ length: shown.length, current, filter })
+  const busy = receiving || room.action === 'replay'
+
   useLayoutEffect(() => {
     const el = feed.current
     if (!el) return
     const changed = prior.current.current !== current
-    const added = changed ? events.length : Math.max(0, events.length - prior.current.events.length)
-    prior.current = { events, current }
-    if (changed) { el.scrollTop = 0; follow.current = true; setFresh(0) }
+    const filterChanged = prior.current.filter !== filter
+    const added = changed || filterChanged ? 0 : Math.max(0, shown.length - prior.current.length)
+    prior.current = { length: shown.length, current, filter }
+    if (changed) { el.scrollTop = 0; follow.current = true }
+    if (changed || filterChanged) setFresh(0)
     if (historical) return
-    const desktop = matchMedia('(min-width: 1024px)').matches
+    const desktop = matchMedia('(min-width: 1080px)').matches
     const inspecting = document.activeElement?.closest('details[open]') && el.contains(document.activeElement)
     if (desktop && follow.current && !inspecting) { el.scrollTop = el.scrollHeight; setFresh(0) }
     else if (added) setFresh((count) => count + added)
-  }, [events, current, historical, filter])
+  }, [shown, current, historical, filter])
+
   const goLatest = () => {
     const el = feed.current
     if (el) {
-      if (matchMedia('(min-width: 1024px)').matches) el.scrollTop = el.scrollHeight
+      if (matchMedia('(min-width: 1080px)').matches) el.scrollTop = el.scrollHeight
       else el.querySelector('ol > :last-child')?.scrollIntoView({ block: 'nearest' })
     }
     follow.current = true
     setFresh(0)
   }
-  return <aside className="panel intelligence" data-boot aria-label="AgentArts 执行轨迹">
+
+  return <aside className="panel intelligence" aria-label="AgentArts 执行轨迹">
     <Orchestration room={room} onInspector={onInspector} />
     <div className="trace-toolbar">
-      <Segments label="轨迹事件筛选" value={filter} options={[...filters]} onChange={setFilter} />
-      <code className="trace-count" aria-label={shown.length + ' 条可见，共 ' + events.length + ' 条'}>{shown.length}/{events.length}</code>
+      <div className="trace-tabs" role="group" aria-label="轨迹事件筛选">
+        {filters.map((option) => (
+          <button key={option.id} type="button" className="trace-tab" aria-pressed={filter === option.id}
+            onClick={() => setFilter(option.id)}>
+            {option.title}
+            {events.length > 0 && option.id === filter && <span className="trace-tab-count mono">{shown.length}</span>}
+          </button>
+        ))}
+      </div>
       <div className="trace-replay"><ReplayControl room={room} /></div>
     </div>
     <div ref={feed} className="trace-feed" onScroll={(event) => {
@@ -275,12 +306,12 @@ export const Timeline = memo(function Timeline({ room, onApproval, onEvidence, o
         call={item.type === 'mcp_result' ? calls.get(item.data.call_id) : undefined}
         activeApproval={item.type === 'approval_required' && approvals.some((ticket) => ticket.approval_id === item.data.approval_id)}
         onApproval={onApproval} onEvidence={onEvidence} curated={filter === 'key'} frozen={item.type === 'sandbox_calc' ? trace.stopped : 0} />)}</ol>
-        : <div className="trace-idle"><Empty icon={<Radar size={23} />}>{busy ? '正在取证 · 等待关键证据' : '等待关键证据'}</Empty></div>}
+        : <div className="trace-idle"><Empty icon={null}>{busy ? '正在取证 · 等待关键证据…' : '执行轨迹将在故障分析启动后实时呈现'}</Empty></div>}
     </div>
     <footer className="trace-footer">
-      {fresh ? <button className="text-button" onClick={goLatest}>查看 {fresh} 条新事件</button> :
-        <span><i className={'stage-indicator ' + (busy ? 'stage-running' : '')} />{historical ? '事故回放' : busy ? '接收事件' : trace.stopped ? '轨迹已记录' : '轨迹已同步'}</span>}
-      <code title={current}>{current || '暂无事故'}</code>
+      {fresh ? <button type="button" className="text-button" onClick={goLatest}>查看 {fresh} 条新事件</button> :
+        <span><i className={'stage-indicator ' + (busy ? 'stage-running' : '')} />{historical ? '事故回放' : busy ? '接收事件中' : trace.stopped ? '轨迹已记录' : '轨迹就绪'}</span>}
+      {current && <code title={current}>{current}</code>}
     </footer>
   </aside>
 })

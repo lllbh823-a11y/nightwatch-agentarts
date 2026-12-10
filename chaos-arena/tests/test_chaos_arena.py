@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -156,6 +157,97 @@ def skill(relative_path, body):
 def parse_utc(text):
     assert text.endswith("Z")
     return datetime.fromisoformat(text)
+
+
+def parse_prometheus(body):
+    label = r'\w+="(?:[^"\\\n]|\\[n"\\])*"'
+    pattern = re.compile(rf"([a-zA-Z_:]\w*)\{{({label}(?:,{label})*)\}} (-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)")
+    assert body.endswith("\n")
+    families = {}
+    for line in body.splitlines():
+        if line.startswith("# HELP "):
+            _, _, name, help_text = line.split(" ", 3)
+            assert name not in families and help_text
+            families[name] = {}
+        elif line.startswith("# TYPE "):
+            assert line == f"# TYPE {name} gauge"
+            assert not families[name]
+        else:
+            sample, labels, value = pattern.fullmatch(line).groups()
+            assert sample == name
+            parsed = tuple((key, json.loads(f'"{raw}"')) for key, raw in re.findall(r'(\w+)="((?:[^"\\]|\\.)*)"', labels))
+            assert parsed not in families[name]
+            families[name][parsed] = float(value)
+    assert sum(line.startswith("# HELP ") for line in body.splitlines()) == len(families)
+    assert sum(line.startswith("# TYPE ") for line in body.splitlines()) == len(families)
+    return families
+
+
+@pytest.mark.parametrize("path", ("/metrics", f"{PREFIX}/metrics/prometheus"))
+def test_prometheus_scrape_reports_live_topology(quiet_arena, path):
+    root = quiet_arena.urls["arena-controller"]
+    for scenario in (None, "S1_BAD_RELEASE_502"):
+        if scenario:
+            quiet_arena.post("/chaos/inject", {"scenario_id": scenario})
+        response = quiet_arena.client.get(root + path).raise_for_status()
+        assert response.headers["content-type"] == "text/plain; version=0.0.4; charset=utf-8"
+        families = parse_prometheus(response.text)
+        assert set(families) == {
+            "nightwatch_service_up", "nightwatch_service_p99_latency_ms", "nightwatch_service_error_rate",
+            "nightwatch_service_memory_mb", "nightwatch_service_memory_limit_mb", "nightwatch_service_qps",
+            "nightwatch_active_scenario_info",
+        }
+        assert families["nightwatch_active_scenario_info"] == {(("scenario_id", scenario or "none"),): float(bool(scenario))}
+        topology = quiet_arena.get("/topology")
+        up = families["nightwatch_service_up"]
+        assert len(up) == len(topology["nodes"])
+        assert set(up.values()) <= {0, 1}
+        if not scenario:
+            assert set(up.values()) == {1}
+        for node in topology["nodes"]:
+            service = (("service_id", node["service_id"]),)
+            identity = (*service, ("version", node["version"]))
+            assert identity in up
+            assert families["nightwatch_service_memory_limit_mb"][service] == node["memory_limit_mb"]
+            assert 0 <= families["nightwatch_service_error_rate"][service] <= 1
+            for metric in ("p99_latency_ms", "qps", "memory_mb"):
+                assert families[f"nightwatch_service_{metric}"][service] >= 0
+        expected_version = "v2.5.1" if scenario else "v2.5.0"
+        assert up[(("service_id", "order-service"), ("version", expected_version))] == (not scenario)
+        assert (families["nightwatch_service_error_rate"][(("service_id", "order-service"),)] > 0) is bool(scenario)
+
+
+def test_prometheus_label_escaping_and_unavailable(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT))
+    import arena_controller as controller
+
+    instance = controller.Arena()
+    monkeypatch.setattr(controller, "arena", instance)
+    label = 'service\\name"\n# TYPE forged gauge'
+    gauges = {"p99_latency_ms": 99.75, "error_rate": 0.02, "memory_mb": 64.8, "memory_limit_mb": 128, "qps": 3.25}
+    node = dict(gauges)
+    node.update(service_id=label, version=label, status="healthy")
+
+    async def fanout(path):
+        assert path == "/internal/state"
+        return {}
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=controller.app), base_url="http://arena") as client:
+            for path in ("/metrics", f"{PREFIX}/metrics/prometheus"):
+                response = await client.get(path)
+                assert response.status_code == 503 and response.json()["error_code"] == "SERVICE_UNAVAILABLE"
+            monkeypatch.setattr(instance, "fanout", fanout)
+            monkeypatch.setattr(instance, "live_topology", lambda states: (label, [node], []))
+            for path in ("/metrics", f"{PREFIX}/metrics/prometheus"):
+                response = await client.get(path)
+                families = parse_prometheus(response.raise_for_status().text)
+                assert families["nightwatch_service_up"] == {(("service_id", label), ("version", label)): 1}
+                assert families["nightwatch_active_scenario_info"] == {(("scenario_id", label),): 1}
+                for metric, expected in gauges.items():
+                    assert families[f"nightwatch_service_{metric}"] == {(("service_id", label),): expected}
+
+    asyncio.run(check())
 
 
 def test_contract_observation_shapes_and_real_background_traffic(arena):

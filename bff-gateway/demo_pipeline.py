@@ -14,7 +14,7 @@ import httpx
 from agentarts_client import redact_text
 from approval_manager import ApprovalManager, CreateApprovalReq, ResetInterrupted, extract_node_metrics
 from common.arena_client import ArenaClient, ArenaInputError
-from common.safety import inspect_action_safety
+from common.safety import ACTION_TARGETS, inspect_action_safety
 from common.text_safety import inspect_text_safety
 from event_hub import IncidentEventHub, TERMINAL_INCIDENT_STATUSES, domain_to_kb_domain, event_frame, utc_now
 from kb_retriever import StructuredKBRetriever
@@ -51,7 +51,7 @@ async def _flywheel_evidence(
             (inc for inc in hub.incidents.values() if inc["status"] == "RESOLVED" and inc["domain"]
              and domain_to_kb_domain(inc["domain"]) == hit["domain"]
              and inc["root_cause_service"] in hit["service_scope"]),
-            key=lambda inc: inc["resolved_at"] or "", default=None,
+            key=lambda inc: (inc["resolved_at"] or "", inc["touched_wall"]), default=None,
         )
     return {
         "reused": True,
@@ -119,8 +119,9 @@ async def _stream_demo_pipeline(
         "mcp_call",
         {"call_id": "c1", "server": "nightwatch-observe-mcp", "tool": "list_active_alerts", "args": {"status": "firing"}, "ts": utc_now()},
     )
-    alerts = (await client.get_alerts("firing")).get("alerts", [])
+    arena_alerts = (await client.get_alerts("firing")).get("alerts", [])
     approvals.check_generation(generation)
+    alerts = hub.merge_active_alerts(arena_alerts)
     yield hub.emit(
         incident_id,
         "mcp_result",
@@ -137,7 +138,7 @@ async def _stream_demo_pipeline(
         yield hub.emit(
             incident_id,
             "thought_delta",
-            {"stage": "triage", "text": "当前未检测到活跃告警，请先在左侧混沌靶场注入故障场景。"},
+            {"stage": "triage", "text": "当前未检测到活跃告警，请先在顶部场景指令带注入故障场景。"},
         )
         yield hub.emit(
             incident_id,
@@ -161,6 +162,9 @@ async def _stream_demo_pipeline(
     domain = (primary_alert.get("labels") or {}).get("domain", "bad-release")
     alert_service = str(primary_alert.get("service_id") or "order-service")
     inc["domain"] = domain
+    external = all(alert is not primary_alert for alert in arena_alerts)
+    if external:
+        inc["root_cause_service"] = alert_service
 
     t1 = time.monotonic()
     yield hub.emit(
@@ -269,7 +273,7 @@ async def _stream_demo_pipeline(
             {"skill_name": "latency-db", "reason": "网关 P99 延迟飙升，启动下游级联根因归因 SOP", "ts": utc_now()},
         )
         attr = attribution_mod.score_root_cause(topo) if attribution_mod else {"top_root_cause_service": "payment-service"}
-        target_svc = str(attr.get("top_root_cause_service") or "payment-service")
+        target_svc = alert_service if external else str(attr.get("top_root_cause_service") or "payment-service")
         kb_hits = await asyncio.to_thread(kb.search, "慢 SQL 连接池 HikariPool 级联超时", domain="latency", service_id=target_svc, top_k=1)
         approvals.check_generation(generation)
         if kb_hits:
@@ -330,7 +334,7 @@ async def _stream_demo_pipeline(
             {"skill_name": "latency-db", "reason": "库存服务缓存雪崩与突发流量，启动拓扑归因与限流降级 SOP", "ts": utc_now()},
         )
         attr = attribution_mod.score_root_cause(topo) if attribution_mod else {"top_root_cause_service": "inventory-service"}
-        target_svc = str(attr.get("top_root_cause_service") or alert_service or "inventory-service")
+        target_svc = alert_service if external else str(attr.get("top_root_cause_service") or alert_service or "inventory-service")
         kb_hits = await asyncio.to_thread(kb.search, "缓存雪崩 redis 限流降级 cache avalanche", domain="cache-avalanche", service_id=target_svc, top_k=1)
         approvals.check_generation(generation)
         if kb_hits:
@@ -461,7 +465,7 @@ async def _stream_demo_pipeline(
         commit_sha = latest_dep.get("commit_sha")
         prev_version = latest_dep.get("previous_version")
         if not commit_sha or not prev_version:
-            inc["status"] = "REMEDIATION_FAILED"
+            inc["status"] = "COMPLETED" if external else "REMEDIATION_FAILED"
             yield hub.emit(
                 incident_id, "mcp_result",
                 {"call_id": "c3a", "status": "blocked", "latency_ms": int((time.monotonic() - t_dep) * 1000),
@@ -533,6 +537,12 @@ async def _stream_demo_pipeline(
         "agent_stage",
         {"stage": "rca", "agent_name": "RCA Detective Agent", "status": "done", "ts": utc_now()},
     )
+    if external and target_svc not in ACTION_TARGETS[action_type]:
+        inc["status"] = "COMPLETED"
+        yield hub.emit(incident_id, "thought_delta", {
+            "stage": "rca", "text": "该告警服务没有与本次诊断匹配的已授权修复动作，排查结果已记录。",
+        })
+        return
 
     # Stage 3: Safety Gate Dry-Run & Human Approval Request
     yield hub.emit(

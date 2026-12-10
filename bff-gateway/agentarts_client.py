@@ -156,13 +156,16 @@ class AgentArtsClient:
         if len(self._conversations) > 200:
             self._conversations.popitem(last=False)
 
-    def _build_headers(self) -> dict[str, str]:
+    def _build_headers(self, session_id: str | None = None) -> dict[str, str]:
         auth_value = f"{self.auth_prefix} {self.api_key}" if self.auth_prefix else self.api_key
-        return {
+        headers = {
             "Content-Type": "application/json",
             "Accept": "text/event-stream, application/json",
             self.auth_header: auth_value,
         }
+        if self.payload_style == "agentarts" and session_id:
+            headers["x-hw-agentarts-session-id"] = session_id
+        return headers
 
     def _build_payload(self, query: str, session_id: str, inputs: dict[str, Any] | None) -> dict[str, Any]:
         if self.payload_style == "openai":
@@ -197,6 +200,19 @@ class AgentArtsClient:
                         if text := _extract_text(first.get(key), fields):
                             return text
                 return ""
+        if self.payload_style == "agentarts" and isinstance(payload, dict):
+            ev = (event or str(payload.get("event") or "")).strip().lower()
+            if ev in {"start", "task_start", "workflow_start", "statistic_data", "task_end", "done", "end"}:
+                return ""
+            if ev in {"summary_response", "workflow_end"}:
+                if streamed:
+                    return ""
+                return _extract_text(payload, ("answer", "content", "text", "data"))
+            if ev == "message":
+                data_obj = payload.get("data")
+                if isinstance(data_obj, dict):
+                    return _extract_text(data_obj, ("text", "content", "answer", "delta"))
+                return _extract_text(payload, ("content", "text", "answer", "delta"))
         if self.payload_style == "dify":
             if event in DIFY_INCREMENTAL or not event:
                 return _extract_text(payload, ("answer", "text", "data"))
@@ -256,7 +272,9 @@ class AgentArtsClient:
             if self._http is None:
                 self._http = httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=self.trust_env)
             async with asyncio.timeout(self.timeout_sec):
-                async with self._http.stream("POST", self.api_url, headers=self._build_headers(), json=payload) as resp:
+                async with self._http.stream(
+                    "POST", self.api_url, headers=self._build_headers(session_id), json=payload,
+                ) as resp:
                     if on_response is not None:
                         on_response(resp)
                     resp.raise_for_status()

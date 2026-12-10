@@ -56,13 +56,15 @@ export function HitCard({ hit, open }: { hit: Hit; open?: () => void }) {
   const docId = asText(hit.doc_id)
   const reused = hit.source === 'postmortem' || docId.startsWith('PM-')
   const services = Array.isArray(hit.service_scope) ? hit.service_scope.filter((item) => typeof item === 'string').join(' · ') : ''
-  return <div className={'hit-card' + (reused ? ' reused' : '')}>
-    <div className="hit-meta"><Tag tone={reused ? 'gold' : 'blue'}>{reused ? <History size={12} /> : <BookOpen size={12} />}{reused ? 'Postmortem 复盘回流' : 'Runbook'}</Tag><BreakableCode value={docId} /></div>
-    {open ? <button className="text-button hit-title" onClick={open}>{asText(hit.title, docId)}</button> : <strong className="hit-title">{asText(hit.title, docId)}</strong>}
-    <div className="score"><span style={{ width: percent(clamp(hit.score)) }} /><code>{percent(hit.score, 0)}</code></div>
-    <p>{asText(hit.snippet)}</p>
+  const Card = open ? 'button' : 'div'
+  return <Card className={'hit-card' + (reused ? ' reused' : '')} onClick={open} type={open ? 'button' : undefined}
+    aria-label={open ? docId + ' · ' + asText(hit.title, docId) : undefined}>
+    <span className="hit-meta"><Tag tone={reused ? 'gold' : 'blue'}>{reused ? <History size={12} /> : <BookOpen size={12} />}{reused ? 'Postmortem 复盘回流' : 'Runbook'}</Tag><BreakableCode value={docId} /></span>
+    <strong className="hit-title">{asText(hit.title, docId)}</strong>
+    <span className="score"><span style={{ width: percent(clamp(hit.score)) }} /><code>{percent(hit.score, 0)}</code></span>
+    <span className="hit-snippet">{asText(hit.snippet)}</span>
     {asText(hit.domain) && <small className="mono subtle">{asText(hit.domain)} {services}</small>}
-  </div>
+  </Card>
 }
 
 export function Deltas({ before, after, mttr }: { before?: Kpis | null; after?: Kpis | null; mttr: number }) {
@@ -70,12 +72,18 @@ export function Deltas({ before, after, mttr }: { before?: Kpis | null; after?: 
   const endKpis = asRecord(after)
   const metric = (record: Record<string, unknown>, key: keyof Kpis) => typeof record[key] === 'number' ? record[key] : undefined
   const values = [
-    { name: '错误率', start: percent(metric(startKpis, 'error_rate'), 2), end: percent(metric(endKpis, 'error_rate'), 2) },
-    { name: 'P99 延迟', start: metricValue('p99_latency_ms', metric(startKpis, 'p99_latency_ms'), 'ms'), end: metricValue('p99_latency_ms', metric(endKpis, 'p99_latency_ms'), 'ms') },
-    { name: '内存 MB', start: number(metric(startKpis, 'memory_mb')), end: number(metric(endKpis, 'memory_mb')) },
-  ]
+    ['error_rate', '错误率', (value?: number) => percent(value, 2)],
+    ['p99_latency_ms', 'P99 延迟', (value?: number) => metricValue('p99_latency_ms', value, 'ms')],
+    ['memory_mb', '内存 MB', number],
+  ] as const
   return <div className="delta-strip">
-    {values.map(({ name, start, end }) => <div key={name}><small>{name}</small><code>{start} <span>→</span> <b>{end}</b></code></div>)}
+    {values.map(([key, name, format]) => {
+      const start = metric(startKpis, key)
+      const end = metric(endKpis, key)
+      const reduction = key !== 'memory_mb' && start != null && end != null && start > end && end >= 0 ? (start - end) / start : 0
+      return <div key={key}><small>{name}{reduction > 0 && <span className="delta-reduction mono" title="相对恢复前的降幅">−{percent(reduction, reduction >= .01 ? 0 : 2)}</span>}</small>
+        <code>{format(start)} <span>→</span> <b>{format(end)}</b></code></div>
+    })}
     <div><small>MTTR</small><code><b>{number(mttr)}s</b> <Check size={12} /></code></div>
   </div>
 }
@@ -88,43 +96,96 @@ function inline(text: string) {
   })
 }
 
-export const Markdown = memo(function Markdown({ content }: { content: string }) {
+export const Markdown = memo(function Markdown({ content, matchedSection }: { content: string; matchedSection?: string }) {
   const { meta, body } = splitFrontmatter(asText(content))
   const elements: ReactNode[] = []
-  let items: string[] = []
-  let fence: { marker: string; lines: string[] } | null = null
-  function flushList() {
-    if (!items.length) return
-    elements.push(<ul key={elements.length}>{items.map((item, i) => <li key={i}>{inline(item)}</li>)}</ul>)
-    items = []
-  }
-  for (const line of body.split(/\r?\n/)) {
-    if (fence) {
-      if (/^ {0,3}\x60{3,}\s*$/.test(line) && line.trim().length >= fence.marker.length) {
-        elements.push(<pre key={elements.length}><code>{fence.lines.join('\n')}</code></pre>)
-        fence = null
-      } else fence.lines.push(line)
-      continue
-    }
+  const lines = body.split(/\r?\n/)
+  const listItem = /^ {0,3}(\d+[.)]|[-*+])\s+(.*)$/
+  const cells = (line: string) => line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'))
+  for (let cursor = 0; cursor < lines.length;) {
+    const line = lines[cursor++]
+    const key = elements.length
     const opening = line.match(/^ {0,3}(\x60{3,})[^\x60]*$/)
     if (opening) {
-      flushList()
-      fence = { marker: opening[1], lines: [] }
-    } else if (/^[-*] /.test(line)) items.push(line.slice(2))
-    else {
-      flushList()
-      if (/^# /.test(line)) elements.push(<h3 key={elements.length}>{inline(line.slice(2))}</h3>)
-      else if (/^#{2,6} /.test(line)) elements.push(<h4 key={elements.length}>{inline(line.replace(/^#+ /, ''))}</h4>)
-      else if (line.trim()) elements.push(<p key={elements.length}>{inline(line)}</p>)
+      const code: string[] = []
+      while (cursor < lines.length) {
+        const row = lines[cursor++]
+        if (/^ {0,3}\x60{3,}\s*$/.test(row) && row.trim().length >= opening[1].length) break
+        code.push(row)
+      }
+      elements.push(<pre key={key}><code>{code.join('\n')}</code></pre>)
+      continue
     }
+    const item = line.match(listItem)
+    if (item) {
+      const ordered = /^\d/.test(item[1])
+      const TagName = ordered ? 'ol' : 'ul'
+      const items = [item[2]]
+      for (let next = lines[cursor]?.match(listItem); next && /^\d/.test(next[1]) === ordered; next = lines[++cursor]?.match(listItem)) items.push(next[2])
+      elements.push(<TagName key={key} start={ordered ? parseInt(item[1], 10) : undefined}>{items.map((text, i) => <li key={i}>{inline(text)}</li>)}</TagName>)
+      continue
+    }
+    const delimiter = lines[cursor]
+    if (line.includes('|') && delimiter?.includes('|') && cells(delimiter).every((cell) => /^:?-{3,}:?$/.test(cell))) {
+      const headers = cells(line)
+      const rows: string[][] = []
+      cursor++
+      while (lines[cursor]?.includes('|') && !/^\s*[#>`]/.test(lines[cursor])) rows.push(cells(lines[cursor++]))
+      elements.push(<div key={key} className="md-table"><table><thead><tr>{headers.map((cell, i) => <th key={i} scope="col">{inline(cell)}</th>)}</tr></thead>
+        <tbody>{rows.map((row, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{inline(row[j] ?? '')}</td>)}</tr>)}</tbody></table></div>)
+      continue
+    }
+    if (/^ {0,3}>/.test(line)) {
+      const stripQuote = (text: string) => text.replace(/^ {0,3}>\s?/, '')
+      const quote = [stripQuote(line)]
+      while (/^ {0,3}>/.test(lines[cursor] ?? '')) quote.push(stripQuote(lines[cursor++]))
+      elements.push(<blockquote key={key}>{quote.map((text, i) => <p key={i}>{inline(text)}</p>)}</blockquote>)
+    } else if (/^# /.test(line)) elements.push(<h3 key={key}>{inline(line.slice(2))}</h3>)
+    else if (/^#{2,6} /.test(line)) {
+      const heading = line.replace(/^#+ /, '').trim()
+      elements.push(<h4 key={key} className={heading === matchedSection ? 'md-matched' : undefined}>{inline(heading)}
+        {heading === matchedSection && <Tag tone="blue">检索命中</Tag>}</h4>)
+    } else if (line.trim()) elements.push(<p key={key}>{inline(line)}</p>)
   }
-  flushList()
-  if (fence) elements.push(<pre key={elements.length}><code>{fence.lines.join('\n')}</code></pre>)
   return <div className="markdown">
     {meta.length > 0 && <div className="md-meta">{meta.map(([name, value]) => <Tag key={name} tone="blue">{name} · {value}</Tag>)}</div>}
     {elements}
   </div>
 })
+
+function downloadFile(filename: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename.replace(/[^\p{L}\p{N}._-]/gu, '_')
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export const downloadMarkdown = (filename: string, content: string) => downloadFile(filename, content, 'text/markdown;charset=utf-8')
+export const downloadJson = (filename: string, content: unknown) => downloadFile(filename, JSON.stringify(content, null, 2) + '\n', 'application/json;charset=utf-8')
+
+export async function copyText(text: string) {
+  try {
+    if (navigator.clipboard) { await navigator.clipboard.writeText(text); return }
+  } catch { /* HTTP demo deployments may need the legacy clipboard command. */ }
+  const focused = document.activeElement
+  const field = document.createElement('textarea')
+  field.value = text
+  field.readOnly = true
+  field.className = 'sr-only'
+  const container = document.querySelector('dialog[open]') ?? document.body
+  container.append(field)
+  try {
+    field.select()
+    if (!document.execCommand('copy')) throw new Error('Clipboard unavailable')
+  } finally {
+    field.remove()
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true })
+  }
+}
 
 function splitFrontmatter(content: string): { meta: [string, string][]; body: string } {
   const match = content.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)

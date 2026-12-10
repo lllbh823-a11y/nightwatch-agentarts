@@ -31,3 +31,25 @@ test('does not serialize raw payloads during initial closed render', () => {
   assert.match(renderToStaticMarkup(createElement(shared.RawJson, { value })), /<details/)
   assert.equal(serialized, false)
 })
+
+test('renders ordered lists, Markdown tables, quotes, and highlighted section headings safely', () => {
+  const content = ['## Evidence', '3. Check **KPIs**', '4. Record result', '',
+    '| Signal | Value |', '| :--- | ---: |', '| P99 | 45 ms |',
+    '', '> Observed <script>alert(1)</script>', '> Second line', '', '- Done'].join('\n')
+  const html = renderToStaticMarkup(createElement(shared.Markdown, { content, matchedSection: 'Evidence' }))
+  assert.match(html, /class="md-matched">Evidence/)
+  assert.match(html, /<ol start="3"><li>Check <strong>KPIs<\/strong><\/li><li>Record result<\/li><\/ol>/)
+  assert.match(html, /<th scope="col">Signal<\/th><th scope="col">Value<\/th>/)
+  assert.match(html, /<td>P99<\/td><td>45 ms<\/td>/)
+  assert.match(html, /<blockquote><p>Observed &lt;script&gt;alert\(1\)&lt;\/script&gt;<\/p><p>Second line<\/p><\/blockquote>/)
+  assert.match(html, /<ul><li>Done<\/li><\/ul>/)
+})
+
+test('shows reduction percentages only for improved error and P99', () => {
+  const html = renderToStaticMarkup(createElement(shared.Deltas, {
+    before: { error_rate: .5, p99_latency_ms: 900, memory_mb: 500 },
+    after: { error_rate: .005, p99_latency_ms: 1000, memory_mb: 200 }, mttr: 20,
+  }))
+  assert.match(html, /−99%/)
+  assert.equal(html.match(/delta-reduction/g).length, 1)
+})

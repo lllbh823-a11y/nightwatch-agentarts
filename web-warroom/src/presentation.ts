@@ -1,4 +1,5 @@
-import type { Approval, Safety, WarEvent } from './services/contract.ts'
+import type { Approval, Safety, ToolCall, WarEvent } from './services/contract.ts'
+import { asRecord } from './services/sse.ts'
 import type { useWarroom } from './useWarroom.ts'
 
 export type Room = ReturnType<typeof useWarroom>
@@ -13,10 +14,13 @@ export function savePreference(key: string, value: string) {
 }
 export function applyTheme(theme: Theme) {
   const dark = theme === 'aerospace'
-  document.documentElement.dataset.theme = theme
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#101318' : '#F4F5F7')
+  const root = document.documentElement
+  root.classList.add('theme-switching')
+  root.dataset.theme = theme
+  root.style.colorScheme = dark ? 'dark' : 'light'
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0B0C0E' : '#F6F5F1')
   savePreference('nightwatch.theme', theme)
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')))
 }
 
 export function firingAlerts(room: Room) {
@@ -33,6 +37,47 @@ export function currentCalculation(events: WarEvent[], incident: string, ticket?
   if (ticket && (!incident || ticket.incident_id !== incident)) return undefined
   const frame = ticket ? events.findLastIndex((event) => event.type === 'approval_required' && event.data.approval_id === ticket.approval_id) : -1
   return (frame < 0 ? events : events.slice(0, frame + 1)).findLast((event) => event.type === 'sandbox_calc')
+}
+
+export function toolCalls(events: WarEvent[]) {
+  const calls = new Map<string, ToolCall>()
+  for (const event of events) if (event.type === 'mcp_call') calls.set(event.data.call_id, event.data)
+  return calls
+}
+
+const readTools = new Set(['query_metrics', 'fetch_service_logs', 'get_recent_deployments', 'get_git_commit_diff'])
+const writeMilestones = new Set(['dry_run_remediation', 'execute_remediation', 'verify_service_health', 'save_postmortem_draft'])
+
+export function curatedEvents(events: WarEvent[], calls: Map<string, ToolCall>, cloud = false, streaming = false) {
+  const latest = new Map<string, WarEvent>()
+  const keep = new Set<WarEvent>()
+  let thought: WarEvent | undefined
+  for (const event of events) {
+    if (event.type === 'thought_delta' && event.data.text.trim()) thought = event
+    if (event.type === 'sandbox_calc') latest.set('calc/' + event.data.title, event)
+    if (event.type === 'rag_hit') latest.set('doc/' + event.data.doc_id, event)
+    if (event.type === 'skill_loaded' || event.type === 'approval_required' || event.type === 'safety_blocked' || event.type === 'incident_resolved') keep.add(event)
+    if (event.type !== 'mcp_result') continue
+    if (event.data.status !== 'ok') { keep.add(event); continue }
+    const call = calls.get(event.data.call_id)
+    if (!call) continue
+    const raw = asRecord(event.data.raw)
+    const hasEvidence = (keys: string[]) => keys.some((key) => Array.isArray(raw[key]) && raw[key].length > 0)
+    if (call.tool === 'list_active_alerts' && hasEvidence(['alerts'])) latest.set('alerts', event)
+    if (readTools.has(call.tool) && (event.data.summary?.trim() || hasEvidence(['points', 'samples', 'logs', 'deployments', 'files']))) latest.set('read/' + call.tool, event)
+    if (call.server === 'nightwatch-action-mcp' && writeMilestones.has(call.tool)) latest.set('write/' + call.tool, event)
+  }
+  if (thought && (cloud || (streaming && !latest.size && ![...keep].some((event) => event.type !== 'skill_loaded')))) keep.add(thought)
+  latest.forEach((event) => keep.add(event))
+  return events.filter((event) => keep.has(event))
+}
+
+export function recordedProbeRate(events: WarEvent[]) {
+  const calls = toolCalls(events)
+  const probe = events.findLast((event) => event.type === 'mcp_result' && calls.get(event.data.call_id)?.tool === 'verify_service_health')
+  if (probe?.type !== 'mcp_result') return undefined
+  const rate = asRecord(probe.data.raw).probe_success_rate
+  return typeof rate === 'number' && Number.isFinite(rate) ? rate : undefined
 }
 export function liveAudits(room: Room, safety?: Safety) {
   const entries = [...room.audits]

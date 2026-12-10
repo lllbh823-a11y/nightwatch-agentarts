@@ -68,6 +68,25 @@ test('filters empty events and normalizes optional nested payloads', async () =>
   assert.equal(events[3].data.after.memory_mb, undefined)
 })
 
+test('keeps Wave 4 approval, document match, OOM and attribution fields in replay', async () => {
+  const expires_at = '2026-12-02T04:15:00Z'
+  const flywheel = { reused: true, reused_doc_id: 'PM-example', reused_title: 'Prior recovery', reused_score: .94,
+    prior_incident_id: 'inc-example', prior_mttr_sec: 18, match_source: 'postmortem' }
+  const [approval, hit, calc] = await Array.fromAsync(readEventStream(streamOf(
+    frame('approval_required', { approval_id: 't', service_id: 'inventory-service', action_type: 'enable_degrade_cache', risk_level: 'L2', expires_at, elapsed_sec: 3.1 })
+    + frame('rag_hit', { doc_id: 'KB-020', matched_section: '3. 排查' })
+    + frame('sandbox_calc', { title: 'calculation', result: { flywheel, current_mb: 478, memory_limit_mb: 512,
+      infra_bottlenecks: ['redis-cache', false], ranked_services: [{ service_id: 'redis-cache', attribution_score: 80, is_infra: true, p99_latency_ms: 1820, self_latency_share: 1 }] } }),
+  )))
+  assert.deepEqual([approval.data.expires_at, approval.data.elapsed_sec], [expires_at, 3.1])
+  assert.equal(hit.data.matched_section, '3. 排查')
+  assert.deepEqual(calc.data.result.flywheel, flywheel)
+  assert.deepEqual(calc.data.result.infra_bottlenecks, ['redis-cache'])
+  assert.deepEqual([calc.data.result.current_mb, calc.data.result.memory_limit_mb], [478, 512])
+  assert.equal(calc.data.result.ranked_services[0].is_infra, true)
+  assert.equal(calc.data.result.ranked_services[0].p99_latency_ms, 1820)
+})
+
 test('coalesces 200 adjacent deltas across batches and preserves stage and event boundaries', () => {
   const chunks = Array.from({ length: 200 }, (_, i) => thought('字', 'rca', String(i + 1)))
   const stage = event('agent_stage', { stage: 'rca', status: 'done' }, '203')

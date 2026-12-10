@@ -31,5 +31,8 @@ Thumbs.db
 *.zip
 *.log
 .tunnel_logs/
+.tmp-wave*/
+.playwright-cli/
+eval-benchmark/reports/*.checkpoints/
 knowledge-base/generated/*.md
 

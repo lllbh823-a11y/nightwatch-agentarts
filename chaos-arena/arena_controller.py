@@ -8,7 +8,7 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from services.base import EPOCH_HEADER, status_for
@@ -21,6 +21,13 @@ from services.releases import commit_diff
 PREFIX = "/api/v1/arena"
 NODE_FIELDS = ("service_id", "display_name", "status", "error_rate", "p99_latency_ms", "qps",
                "memory_mb", "memory_limit_mb", "version")
+PROMETHEUS_SERVICE_GAUGES = (
+    ("p99_latency_ms", "Live p99 request latency in milliseconds."),
+    ("error_rate", "Live fraction of requests that failed."),
+    ("memory_mb", "Live memory usage in megabytes."),
+    ("memory_limit_mb", "Configured memory limit in megabytes."),
+    ("qps", "Live requests per second."),
+)
 RESET_MESSAGE = "All faults cleared and all services restored to healthy state."
 UPSTREAM_SERVICES = {"api-gateway", "order-service"}
 METRIC_POINT_LIMIT = 60
@@ -50,6 +57,30 @@ def active_scenario(states: dict) -> str | None:
     return next((state["scenario"] for state in states.values() if state["scenario"]), None)
 
 
+def prometheus_label(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def prometheus_metrics(active: str | None, nodes: list[dict]) -> str:
+    families = [
+        ("nightwatch_service_up", "Whether the service is healthy.",
+         [(f'service_id="{prometheus_label(node["service_id"])}",version="{prometheus_label(node["version"])}"',
+           int(node["status"] == "healthy")) for node in nodes]),
+        *[
+            (f"nightwatch_service_{field}", help_text,
+             [(f'service_id="{prometheus_label(node["service_id"])}"', node[field]) for node in nodes])
+            for field, help_text in PROMETHEUS_SERVICE_GAUGES
+        ],
+        ("nightwatch_active_scenario_info", "Whether a Chaos Arena scenario is active.",
+         [(f'scenario_id="{prometheus_label(active or "none")}"', int(active is not None))]),
+    ]
+    lines = []
+    for name, help_text, samples in families:
+        lines.extend((f"# HELP {name} {help_text}", f"# TYPE {name} gauge"))
+        lines.extend(f"{name}{{{labels}}} {value}" for labels, value in samples)
+    return "\n".join(lines) + "\n"
+
+
 def downsample(points: list[dict]) -> list[dict]:
     if len(points) <= METRIC_POINT_LIMIT:
         return points
@@ -75,7 +106,8 @@ class Arena:
 
     async def call(self, service_id: str, path: str, *, body: dict | None = None,
                    params: dict | None = None, token: str | None = None):
-        assert self.client is not None
+        if self.client is None:
+            raise ArenaError(503, "SERVICE_UNAVAILABLE", "Arena workers are unavailable.")
         try:
             url = service_url(service_id) + path
             if body is None:
@@ -329,6 +361,16 @@ async def health():
 async def topology():
     active, nodes, edges = arena.live_topology(await arena.fanout("/internal/state"))
     return {"timestamp": iso(), "active_scenario": active, "nodes": nodes, "edges": edges}
+
+
+@app.get("/metrics", response_class=Response)
+@router.get("/metrics/prometheus", response_class=Response)
+async def scrape_metrics():
+    try:
+        active, nodes, _ = arena.live_topology(await arena.fanout("/internal/state"))
+    except (ArenaError, KeyError, TypeError) as error:
+        raise ArenaError(503, "SERVICE_UNAVAILABLE", "Arena metrics are unavailable.") from error
+    return Response(content=prometheus_metrics(active, nodes), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @router.get("/alerts")

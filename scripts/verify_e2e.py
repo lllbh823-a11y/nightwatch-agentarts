@@ -299,6 +299,7 @@ def run_verification(
     *,
     trust_env: bool = False,
     warroom_token: str = "",
+    require_preflight: bool = False,
     arena_url: str = "",
     state_db: Path | None = None,
 ) -> None:
@@ -320,6 +321,13 @@ def run_verification(
         assert h_obs["tool_count"] == 6, h_obs
         assert h_act["tool_count"] == 5, h_act
         print(f"   [PASS] BFF (mode={h_bff['arena_mode']}, kb={h_bff['kb_stats']}), Observe-MCP (6 tools), Action-MCP (5 tools)")
+
+        if require_preflight:
+            preflight = client.get(f"{bff}/api/v1/warroom/system/preflight").raise_for_status().json()
+            assert preflight["arena"]["reachable"] is True, preflight
+            assert preflight["arena"]["mode"] == h_bff["arena_mode"], preflight
+            assert preflight["mcp"]["observe_status"] == preflight["mcp"]["action_status"] == "ok", preflight
+            print("   [PASS] BFF Preflight reaches the Arena and both MCP health endpoints")
 
         if arena_url:
             assert h_bff["arena_mode"] == "http", h_bff
@@ -522,6 +530,8 @@ def _spawn_stack(
         "ACTION_AUDIT_LOG_PATH": "",
         "MOCK_ARENA_BRIDGE_URL": "",
         "BFF_TELEMETRY_URL": f"{bff_url}/api/v1/warroom/internal/telemetry" if bff_url else "",
+        "OBSERVE_MCP_HEALTH_URL": f"{urls['observe']}/health",
+        "ACTION_MCP_HEALTH_URL": f"{urls['action']}/health",
     })
     if arena_mode == "http":
         env["ARENA_BASE_URL"] = f"{urls['arena-controller']}/api/v1/arena"
@@ -607,7 +617,8 @@ def main() -> int:
         else:
             run_verification(
                 bff, observe, action, args.observe_token, args.action_token, trust_env=args.trust_env,
-                warroom_token=os.getenv("WARROOM_API_TOKEN", "").strip(), arena_url=arena_url, state_db=state_db,
+                warroom_token=os.getenv("WARROOM_API_TOKEN", "").strip(), require_preflight=args.spawn,
+                arena_url=arena_url, state_db=state_db,
             )
 
     if not args.spawn:

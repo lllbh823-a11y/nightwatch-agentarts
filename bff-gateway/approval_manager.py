@@ -25,6 +25,8 @@ from common.arena_client import ArenaClient, ArenaInputError
 from common.safety import inspect_action_safety
 from common.text_safety import inspect_text_safety
 from event_hub import IncidentEventHub, TERMINAL_INCIDENT_STATUSES, domain_to_kb_domain, utc_now
+from incident_report import approval_summary
+from production_redaction import redact_export
 
 INCIDENT_ID_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
 EXPIRED_DETAIL = "Approval ticket has expired."
@@ -181,6 +183,17 @@ class ApprovalManager:
             raise ResetInterrupted
 
     def reset(self) -> None:
+        summaries = {
+            ticket["incident_id"]: redact_export(approval_summary(ticket), self._safe)
+            for ticket in self._tickets.values()
+        }
+        for incident_id, summary in summaries.items():
+            inc = self.hub.incidents.get(incident_id)
+            if inc:
+                if inc["status"] not in TERMINAL_INCIDENT_STATUSES:
+                    summary["status"] = "RESET"
+                inc["audit_approval"] = summary
+                self.hub.save(inc)
         self.hub.store.invalidate_approvals()
         with self._postmortem_commit:
             self._reset_gen += 1
@@ -193,6 +206,9 @@ class ApprovalManager:
                 self.hub.close_stages(inc)
                 inc["status"] = "RESET"
                 self.hub.save(inc)
+
+    def incident_approval(self, incident_id: str) -> dict[str, Any] | None:
+        return next((ticket for ticket in reversed(self._tickets.values()) if ticket["incident_id"] == incident_id), None)
 
     def recover_interrupted(self) -> None:
         self.pending()

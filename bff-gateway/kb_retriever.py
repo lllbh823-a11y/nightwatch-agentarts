@@ -34,7 +34,10 @@ DOMAIN_ALIASES: dict[str, set[str]] = {
 
 TOKEN_RE = re.compile(r"[a-zA-Z0-9_-]{2,}|[\u4e00-\u9fff]{2,}")
 DOC_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
-GUIDANCE_RE = re.compile(r"\bSOP\b|remediation|根因排查|自愈|处置|回滚", re.IGNORECASE)
+GUIDANCE_RE = re.compile(
+    r"\b(?:SOP|remediation|mitigation|resolution|recovery|rollback)\b|根因排查|自愈|处置|回滚|恢复",
+    re.IGNORECASE,
+)
 
 
 def valid_document_id(doc_id: str) -> bool:
@@ -192,8 +195,11 @@ def _load_markdown_doc(path: Path, source: str) -> KBDocument | None:
 class StructuredKBRetriever:
     """Lightweight metadata + section-aware Markdown retriever with automatic mtime refresh."""
 
-    def __init__(self, kb_root: Path) -> None:
+    def __init__(self, kb_root: Path, *, include_postmortems: bool = True) -> None:
         self.kb_root = kb_root
+        self._sources = (("runbooks", "runbook"), ("generated", "postmortem")) if include_postmortems else (
+            ("runbooks", "runbook"),
+        )
         self._cache_sig: tuple[tuple[str, int, int, int], ...] = ()
         self._docs: list[KBDocument] = []
         self._idf: dict[str, float] = {}
@@ -206,7 +212,7 @@ class StructuredKBRetriever:
         with self._lock:
             now = time.monotonic()
             directory_sig = []
-            for name in ("runbooks", "generated"):
+            for name, _ in self._sources:
                 try:
                     directory_sig.append((self.kb_root / name).stat().st_mtime_ns)
                 except OSError:
@@ -220,7 +226,7 @@ class StructuredKBRetriever:
 
     def _scan(self) -> None:
         files: list[tuple[str, Path, int, int, int]] = []
-        for directory, source in (("runbooks", "runbook"), ("generated", "postmortem")):
+        for directory, source in self._sources:
             for path in (self.kb_root / directory).glob("*.md"):
                 try:
                     metadata = path.lstat()
@@ -311,7 +317,8 @@ class StructuredKBRetriever:
             if score > 0:
                 scored.append((preferred, score, doc, section if section_score else self._guidance_section(doc)))
 
-        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        # Scoped postmortems are indexed newest-first, so the latest applicable precedent leads.
+        scored.sort(key=lambda item: (item[0], 0 if item[0] and domain and service_id else item[1]), reverse=True)
         results: list[dict[str, Any]] = []
         for _, sc, doc, section in scored[:max(0, top_k)]:
             results.append(

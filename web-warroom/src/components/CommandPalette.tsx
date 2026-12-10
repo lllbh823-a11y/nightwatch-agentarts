@@ -4,14 +4,18 @@ import { firingAlerts, injectionReason, launchReason } from '../presentation.ts'
 import type { Room } from '../presentation.ts'
 import { scenarios } from '../services/scenarios.ts'
 import { Dialog } from './Controls.tsx'
+import { assessmentTabs } from './EvalBenchModal.tsx'
+import type { AssessmentTab } from './EvalBenchModal.tsx'
 import { modes } from './Mission.tsx'
 import { BreakableCode } from './shared.tsx'
 
 type Command = { id: string; title: string; detail?: string; search?: string; disabled?: string; run: () => void }
 
-export function CommandPalette({ room, close, choose, cancelAnalysis, changeTheme, digits, toggleDigits, open }: {
+export function CommandPalette({ room, close, choose, cancelAnalysis, changeTheme, digits, toggleDigits, open, openAssessment, tour, toggleTour }: {
   room: Room; close: () => void; choose: (id: string) => void; cancelAnalysis: () => void; changeTheme: () => void; digits: boolean; toggleDigits: () => void;
-  open: (dialog: 'alerts' | 'audits' | 'reset' | 'inspector' | 'knowledge' | 'replay') => void
+  open: (dialog: 'alerts' | 'audits' | 'reset' | 'inspector' | 'knowledge' | 'replay' | 'eval') => void
+  openAssessment: (tab: AssessmentTab) => void
+  tour: boolean; toggleTour: () => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -33,6 +37,10 @@ export function CommandPalette({ room, close, choose, cancelAnalysis, changeThem
     { id: 'replay', title: '事故回放', disabled: busy || (room.incidents.length || room.approvals.length && room.trace.id ? '' : '暂无事故记录'), run: () => open('replay') },
     { id: 'inspector', title: 'AgentArts 1+4 检查器', run: () => open('inspector') },
     { id: 'knowledge', title: '知识飞轮库', run: () => open('knowledge') },
+    { id: 'eval', title: '评测基准与安全护栏', run: () => open('eval') },
+    { id: 'eval-security', title: assessmentTabs.security, search: 'SEC-001 SEC-002 SEC-003 SEC-004 SEC-005 SEC-006 SEC-007 guardrail', run: () => openAssessment('security') },
+    { id: 'eval-roi', title: assessmentTabs.value, search: 'ROI MTTR 人时 收益', run: () => openAssessment('value') },
+    { id: 'tour', title: '评委三幕演示导览', detail: tour ? '关闭' : '开启', run: toggleTour },
     { id: 'theme', title: '切换日间投影 / 夜航', run: changeTheme },
     ...modes.map((mode) => ({ id: mode.id, title: '切换编排模式 · ' + mode.title, disabled: blocked, run: () => room.chooseMode(mode.id) })),
     { id: 'digits', title: '数字键选择场景 · ' + (digits ? '关闭' : '开启'), run: toggleDigits },

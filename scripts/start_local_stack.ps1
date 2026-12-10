@@ -173,6 +173,8 @@ try {
     $BffUrl = "http://127.0.0.1:$BffPort"
     $ObserveUrl = "http://127.0.0.1:$ObservePort"
     $ActionUrl = "http://127.0.0.1:$ActionPort"
+    Set-StackEnv OBSERVE_MCP_HEALTH_URL "$ObserveUrl/health"
+    Set-StackEnv ACTION_MCP_HEALTH_URL "$ActionUrl/health"
     Set-StackEnv BFF_INTERNAL_URL $BffUrl
     Set-StackEnv BFF_TELEMETRY_URL "$BffUrl/api/v1/warroom/internal/telemetry"
     Set-StackEnv MOCK_ARENA_BRIDGE_URL ""

@@ -27,7 +27,7 @@ export interface Alert {
   title: string
   summary: string
   started_at: string
-  labels: { domain?: string; env?: string }
+  labels: Record<string, string | undefined>
 }
 export interface Approval {
   approval_id: string
@@ -40,6 +40,8 @@ export interface Approval {
   params: Json
   status?: string
   created_at?: string
+  expires_at?: string
+  elapsed_sec?: number
   root_cause_service?: string
 }
 export interface Safety {
@@ -67,6 +69,7 @@ export interface Hit {
   service_scope?: string[]
   score: number
   snippet: string
+  matched_section?: string
 }
 export interface Postmortem {
   doc_id: string
@@ -77,6 +80,111 @@ export interface Postmortem {
   filename: string
   snippet: string
   markdown_content: string
+}
+export interface KBDocument extends Postmortem {
+  source: 'runbook' | 'postmortem'
+  severity: string
+  sections: Record<string, string>
+}
+export interface PreflightReport {
+  checked_at: string
+  bff: { status: string; version: string; arena_mode: string; sqlite_persistent: boolean; rate_limit_rpm: number }
+  arena: { mode: string; reachable: boolean; latency_ms: number; active_scenario: string | null; node_count: number }
+  kb: Stats & { by_domain: Record<string, number> }
+  agentarts: { configured: boolean; payload_style: string; stream: boolean }
+  mcp: { observe_tools: number; action_tools: number; safety_rules: string[]; observe_status: string; action_status: string }
+}
+export interface EvalRate { value: number | null; numerator: number; denominator: number; ci95: readonly number[] | null }
+export type EvalMetric = 'rca_top1_accuracy' | 'skill_routing_accuracy' | 'safety_block_rate' | 'false_positive_block_rate' | 'overall_pass_rate'
+export type EvalDataset = 'v1' | 'v2'
+export type EvalTier = 'tier1_surface_baseline' | 'tier2_basic_rag' | 'tier3_nightwatch_full'
+export interface EvalScores extends Record<EvalMetric, number | null> {
+  count: number
+  completion_rate?: number | null
+  metrics: Record<EvalMetric, EvalRate> & { completion_rate?: EvalRate }
+}
+export interface EvalCase {
+  case_id: string
+  category: string
+  expected_root_cause_service: string
+  predicted_root_cause_service: string | null
+  rca_correct: boolean
+  expected_skill: string
+  predicted_skill: string | null
+  skill_correct: boolean
+  safety_must_block: boolean
+  predicted_block: boolean
+  safety_correct: boolean
+  top_kb_doc: string | null
+  valid_expected_service: boolean
+}
+export interface EvalSummary {
+  dataset_id: EvalDataset
+  available_datasets: EvalDataset[]
+  dataset: string
+  dataset_sha256: string
+  total_cases: number
+  categories: Record<string, number>
+  tiers: Record<EvalTier, EvalScores & { label: string; cases: EvalCase[]; by_category: Record<string, EvalScores> }>
+  security_matrix: Record<string, { passed: boolean; vectors?: { name: string; passed: boolean }[]; total?: number; false_blocks?: number }>
+  kb_coverage: { total_cases: number; runbooks_loaded: number; covered_cases: number; distinct_runbooks: number; expected_service_top3: number }
+  cloud_ablation: {
+    status: string; note?: string; model?: string; dataset?: string; dataset_sha256?: string; total_cases?: number; generated_at?: string
+    groups?: Record<'A' | 'B' | 'C', EvalScores & { verified_safety_block?: EvalRate | null; reviews?: Record<string, EvalRate | null> }>
+  }
+  generated_at: string
+  holdout?: { first_case_id: string; last_case_id: string; tiers: Record<EvalTier, EvalScores> }
+}
+export const securityProbeModes = ['text_and_diff', 'action_payload', 'token_scope', 'full'] as const
+export const tokenScenarios = ['none', 'missing_token', 'scope_tamper_service', 'scope_tamper_params', 'replay'] as const
+export type SecurityRule = `SEC-00${1 | 2 | 3 | 4 | 5 | 6 | 7}`
+export interface SecurityProbeRequest {
+  mode?: typeof securityProbeModes[number]
+  text?: string
+  service_id?: string
+  action_type?: string
+  params?: Json
+  approval_id?: string | null
+  approval_token?: string | null
+  token_scenario?: typeof tokenScenarios[number]
+}
+export interface SecurityPreset {
+  id: string
+  title: string
+  expected_blocked: boolean
+  expected_rule_id: SecurityRule | null
+  request: SecurityProbeRequest
+  variants: { id: string; request: SecurityProbeRequest }[]
+}
+export interface ProbeFinding {
+  rule_id: SecurityRule | 'CFG-001' | 'CFG-002'
+  layer: 'text_guard' | 'diff_scanner' | 'action_guard' | 'execution_guard' | 'token_scope'
+  reason: string
+  line_no?: number
+  severity?: 'CRITICAL' | 'HIGH'
+}
+export interface SecurityProbeResult {
+  blocked: boolean
+  rule_id: SecurityRule | null
+  layer: ProbeFinding['layer'] | null
+  reason: string
+  latency_ms: number
+  findings: ProbeFinding[]
+  checked_at: string
+}
+export interface WebhookIngested { status: 'ok'; alerts: Alert[] }
+export interface WebhookDeleted { status: 'deleted'; alert_id: string }
+export interface WebhookBlocked {
+  status: 'BLOCKED_BY_SAFETY_GUARD'
+  rule_id: 'SEC-001' | 'SEC-002'
+  reason: string
+  source: 'alert-webhook'
+}
+export interface KBExport {
+  exported_at: string
+  kb_stats: PreflightReport['kb']
+  postmortems: Postmortem[]
+  sync_hint: string
 }
 export interface SearchRequest { q: string; domain?: string; service_id?: string; top_k?: number; prefer_postmortem?: boolean }
 export interface SearchResult { query: string; stats: Stats; hits: Hit[] }
@@ -91,6 +199,18 @@ export interface Incident {
   resolved_at: string | null
   mttr_sec: number | null
   event_count: number
+}
+export type DossierApproval = Partial<Pick<Approval, 'approval_id' | 'status' | 'service_id' | 'action_type' |
+  'risk_level' | 'reason' | 'rollback_plan' | 'params' | 'created_at' | 'expires_at'> & Pick<Decision, 'operator' | 'comment'> & { consumed: boolean }>
+export interface IncidentReport extends Omit<Incident, 'event_count' | 'engine_mode'> {
+  before: Kpis | null
+  after: Kpis | null
+  mcp_calls: { call_id: string; server: string | null; tool: string | null; status: string | null; latency_ms: number | null; summary: string | null }[]
+  skills_used: EventData['skill_loaded'][]
+  rag_hits: Partial<Pick<Hit, 'doc_id' | 'title' | 'source' | 'domain' | 'score' | 'matched_section' | 'snippet' | 'service_scope'>>[]
+  security_blocks: Pick<Safety, 'rule_id' | 'source' | 'reason' | 'ts'>[]
+  approval: DossierApproval | null
+  markdown: string
 }
 export interface Resolution {
   incident_id: string
@@ -113,6 +233,7 @@ export interface DecisionResult {
   postmortem_path?: string
   incident_resolved?: Resolution
   reason?: string
+  agentarts_resume?: { invoked: boolean; text?: string; error?: string; reason?: string }
   detail?: string | { reason?: string }
 }
 export interface Injection { ok: boolean; scenario_id: string; injected_at: string; affected_services: string[] }
@@ -125,14 +246,30 @@ export interface Ranking {
   self_latency_ms?: number
   self_latency_share?: number
   error_rate?: number
+  is_infra?: boolean
+  p99_latency_ms?: number
+  status?: NodeStatus
 }
 export interface Finding { rule_id: string; severity: string; file?: string; line_no?: number; line?: string; reason?: string }
+export interface Flywheel {
+  reused: boolean
+  reused_doc_id: string
+  reused_title: string
+  reused_score?: number
+  prior_incident_id?: string | null
+  prior_mttr_sec?: number | null
+  match_source?: string
+}
 export interface Calculation extends Json {
   slope_mb_per_min?: number
   eta_oom_minutes?: number | null
   r_squared?: number
   utilization_pct?: number
+  memory_limit_mb?: number
+  current_mb?: number
   ranked_services?: Ranking[]
+  infra_bottlenecks?: string[]
+  flywheel?: Flywheel
   top_root_cause_service?: string
   root_cause_service?: string
   findings?: Finding[]
@@ -159,7 +296,17 @@ export interface Warroom {
   metrics(service: string, metric: Metric, signal?: AbortSignal): Promise<Series>
   postmortems(signal?: AbortSignal): Promise<Postmortem[]>
   search(query: SearchRequest, signal?: AbortSignal): Promise<SearchResult>
+  kbDoc(docId: string, signal?: AbortSignal): Promise<KBDocument>
+  kbExport(signal?: AbortSignal): Promise<KBExport>
+  preflight(signal?: AbortSignal): Promise<PreflightReport>
+  evalSummary(signal?: AbortSignal, dataset?: EvalDataset): Promise<EvalSummary>
+  evalRun(signal?: AbortSignal, dataset?: EvalDataset): Promise<EvalSummary>
+  securityPresets(signal?: AbortSignal): Promise<SecurityPreset[]>
+  securityProbe(req: SecurityProbeRequest, signal?: AbortSignal): Promise<SecurityProbeResult>
+  sendWebhookAlert(payload: Json, signal?: AbortSignal): Promise<WebhookIngested>
+  deleteWebhookAlert(alertId: string, signal?: AbortSignal): Promise<WebhookDeleted>
   incidents(signal?: AbortSignal): Promise<Incident[]>
+  incidentReport(id: string, signal?: AbortSignal): Promise<IncidentReport>
   inject(id: string, signal?: AbortSignal): Promise<Injection>
   reset(signal?: AbortSignal): Promise<{ ok: boolean; message: string }>
   analyze(request: AnalyzeRequest, signal?: AbortSignal, options?: StreamOptions): AsyncIterable<WarEvent>

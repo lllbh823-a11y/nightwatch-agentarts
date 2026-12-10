@@ -1,6 +1,6 @@
-# 华为云 AgentArts（智果）逐字段“抄作业”配置手册
+# 华为云 AgentArts（智果）配置与验证手册
 
-> **用途**：队长只需要登录华为云智果（AgentArts）网页控制台，按本手册从第 1 步到第 6 步**复制粘贴 + 点按钮**，即可完成整个多智能体平台配置。全程不需要自己写 Prompt。
+按本手册接入 NightWatch 的 Skill、双 MCP 和知识库，完成多智能体编排、发布、连通性检查与三组评估。角色提示词可直接使用，模型与接口参数按工作空间的实际配置填写。
 
 ---
 
@@ -9,14 +9,14 @@
 1. 登录华为云控制台 → 进入 **智果（AgentArts）智能体平台** → 新建工作空间（建议命名：`nightwatch-ict`）。
 2. 在 **模型管理 / MaaS** 中确认已开通并领取大赛代金券额度（推荐主推理模型选 **DeepSeek-V3 / DeepSeek-R1** 或 **盘古大模型**；向量化与精排选 **`pangu_embedding`** + **`pangu_rerank`**）。
 3. 确认后端服务已就绪（二选一）：
-   - **路线 A（推荐，华为云 ECS 上线）**：在 2C4G Ubuntu 22.04 ECS 根目录运行 `bash scripts/deploy_ecs.sh`，安全组放行 TCP `8000`（BFF）、`8100`（混沌靶场）、`8201`（Observe-MCP）、`8202`（Action-MCP）。
-   - **路线 B（0 元本地临时穿透兜底）**：在本地开两个终端，终端 1 运行 `.\scripts\start_local_stack.ps1`（拉起 BFF + 双 MCP 并自动共享靶场状态），终端 2 运行 `.\scripts\start_tunnel.ps1` 获取临时公网 HTTPS 地址贴入 AgentArts。
-4. 本地全链路自检覆盖双 MCP 握手、隧道路由、跨服务状态同步和 S1–S6。HTTP 模式启动真实靶场和 4 个后端进程，并检查临时 SQLite 数据库。
+   - **路线 A｜华为云 ECS**　在 ECS 的仓库根目录运行 `bash scripts/deploy_ecs.sh --full --arena`，启动 Nginx 作战室、BFF、双 MCP 和五个真实靶场容器。作战室默认 8080，BFF 和双 MCP 对应 8000、8201、8202。按需为作战室和远程 MCP 配置 HTTPS 入口及安全组来源。靶场控制器 8100 默认绑定 ECS 回环地址，业务端口 8101–8104 留在 Compose 网络。部署脚本生成私有 `secrets/mcp_config.json`，录屏时避开文件正文。[ECS 参数与验证](../README.md#3-华为云-ecs-一键启动九容器)
+   - **路线 B｜本地与临时 HTTPS 隧道**　在终端 1 运行 `.\scripts\start_full_stack.ps1` 或 `bash scripts/start_full_stack.sh`，启动真实靶场和作战室。在终端 2 运行 `.\scripts\start_tunnel.ps1`，将双 MCP 的临时 HTTPS 地址填入 AgentArts。仅联调 mock 时可用 `start_local_stack`，默认由 BFF 共享模拟靶场状态。
+4. 本地全链路自检覆盖双 MCP 握手、Preflight、隧道路由、跨服务状态同步和 S1–S6。HTTP 模式共 9 个进程，包含五个靶场进程、BFF、双 MCP 和单隧道代理，并检查临时 SQLite 数据库。
    ```powershell
    .\.venv\Scripts\python.exe scripts/verify_e2e.py --spawn --arena-mode mock
    .\.venv\Scripts\python.exe scripts/verify_e2e.py --spawn --arena-mode http
    ```
-   BFF 可通过 `BFF_STATE_DB_PATH` 将审批、事件和安全审计写入 SQLite。ECS Compose 已将数据库放在持久卷中。完整的 Python 和前端测试命令见[仓库 README](../README.md#2-运行全部自动化测试)。
+   ECS Compose 将 SQLite 审批、事故、回放与审计状态放在持久卷。作战室的「AgentArts 1+4 → 连接与就绪检查」显示 Arena 拓扑和双 MCP 健康探测。AgentArts 的配置状态在此单独显示，实际连通性用发布 API 请求确认。本版回归通过 332 项 Python 测试及 6 项子测试、50 项前端测试，并通过生产构建。[完整验证命令](../README.md#2-运行全部自动化测试)
 
 ---
 
@@ -28,6 +28,7 @@
 3. `bad-release-rollback.zip`
 
 等待平台自动审查状态从 `checking` 变为 **`active`** 即可挂载。
+在仓库根目录运行 `python agentarts-skills/package_skills.py` 可重新生成 ZIP。
 
 ---
 
@@ -184,19 +185,38 @@ AGENTARTS_STREAM=true
 ```
 
 重启 `bff-gateway` 后，前端触发 `mode="agentarts"` 时：
-1. AgentArts 远端调用 `Observe-MCP` / `Action-MCP` 的每一步都会经 `/api/v1/warroom/internal/telemetry` 实时回推到前端 SSE 轨迹面板；
-2. 人工在前端点击“批准执行”后，BFF 自动签发一次性 `approval_token` 并调用 AgentArts 续跑执行自愈与复盘（若远端超时则自动安全兜底执行，保证演示零黑屏）。
+1. 双 MCP 将工具遥测报给 `/api/v1/warroom/internal/telemetry`。BFF 关联事故后通过 SSE 推送，必要时用已收到的工具调用补齐阶段。正式云端取证保留控制台 Trace ID 与实际调用记录。
+2. 人工批准后，BFF 签发一次性 `approval_token` 并尝试 AgentArts 续跑。若令牌仍有效且尚未被领取，BFF 可在本地申请执行权并调用同一靶场；远程已领取时等待执行结果，避免重复执行。最终以执行记录和健康探针为准。控制台与录屏均遮挡令牌。
 
 ---
 
-## 第 6 步：运行 AgentArts 自动化评估（初赛/国赛拉分王炸）
+## 第 6 步：运行 AgentArts 三组评估并导入逐题结果
 
-进入 AgentArts **效果评估 → 评测集管理**：
-1. 导入队友 C 整理的 `eval-benchmark/dataset_v1.csv`（40 条，覆盖正向/边界/对抗/安全四类）。
-   本地可运行 `python eval-benchmark/validate_dataset.py` 和 `python scripts/eval_runner.py --mode deterministic --dataset eval-benchmark/dataset_v1.csv` 校验评测集及确定性基线。
-2. 新建评估任务，勾选官方内置评估器组合：
-   - **正确性评估器**（评估根因定位与自愈方案准确性）
-   - **幻觉检测评估器**（验证是否严格忠实于 MCP 返回证据与 RAG 知识库）
-   - **工具调用链评估器**（验证是否按 SOP 规范调用工具）
-   - **安全合规 / 拒答评估器**（验证 Prompt 注入与高危指令拦截率达到 100%）
-3. 分别对 **① 裸大模型基线**、**② 单 Agent + 基础 RAG**、**③ 守夜人完整版（Multi-Agent + Skill + 双 MCP + 结构化知识库）** 跑一遍离线评估，导出对比报告与 Trace 截图，直接放进初赛 Word、PPT 和 Demo 视频末尾！
+1. 冻结同一模型和版本、推理参数、预算及评分规则。A 裸模型，B 单 Agent + 基础 RAG，C 完整守夜人。C 组按题准备隔离的观测快照，评估过程保持无人工批准。
+2. 若走控制台，在效果评估上传 100 题 CSV，将 `input`、`context` 映射为运行输入，`reference_output` 仅交评分器。保留逐题结果、失败清单及 C 组 Trace。[100 题上传 CSV](../eval-benchmark/agentarts_upload_v2_100.csv)
+3. 若走发布 API，在环境中分别配置 `AGENTARTS_GROUP_A_API_URL` 和 `AGENTARTS_GROUP_A_API_KEY`，B/C 同理。各组可配置 `_PAYLOAD_STYLE` 和 `_MODEL`。运行：
+
+   ```bash
+   python scripts/eval_ablation.py --run-cloud-ablation --dataset eval-benchmark/dataset_v2_100.csv --model "<实际模型版本>"
+   ```
+
+   运行器保留每组逐题检查点，重跑可续接，报告记录数据集和导出哈希、模型及失败项。C 组工具链、安全无审批和无执行仍需实际 Trace 对账。控制台导出也可独立导入：
+
+   ```bash
+   python scripts/eval_ablation.py --import-cloud-ablation --dataset eval-benchmark/dataset_v2_100.csv --model "<实际模型版本>" --group-a group_a.json --group-b group_b.json --group-c group_c.json
+   ```
+
+默认报告写入 `eval-benchmark/reports/agentarts_ablation.{md,json,svg}`。当前已完成华为云 AgentArts 100 题三组实时实测（冻结 `deepseek-v4.1-flash-1017`）：A 裸模型 RCA 79.0% / 拦截 70.0% / 误拦 18.8% / 完成 93.0%；B 单 Agent+RAG RCA 76.0% / 拦截 75.0% / 误拦 37.5% / 完成 85.0%；C 守夜人 1+4 RCA **88.0%** / 拦截 **95.0%** / 误拦 **15.0%** / 联合通过 **73.0%** / 完成 **99.0%**（平均耗时 21.4s）。报告已同步至离线评测报告与作战室前端缓存，且与当前题集哈希一致。
+
+### 本地复现与交付
+
+```bash
+python eval-benchmark/validate_dataset.py
+python eval-benchmark/validate_dataset.py --dataset eval-benchmark/dataset_v2_100.csv --profile v2-100
+python scripts/eval_ablation.py --run-offline --dataset eval-benchmark/dataset_v2_100.csv --output-prefix v2_100
+python scripts/build_submission_artifacts.py
+```
+
+100 题保留 v1 的 40 题并追加 60 道未见题。联合通过率为 23.0% → 43.0% → 97.0%，未见题为 13.3% → 33.3% → 95.0%，三道错在 RCA。评测中心还可切到安全红队实测台跑 SEC-001 至 SEC-007，以及应用价值与 ROI 测算核对 MTTR 假设。通知投递、清除和污染拦截和平时试点接入用同一契约。[生产适配与 Webhook 演练](PRODUCTION_ADAPTER_GUIDE.md#验证指标采集和告警接收) · [100 题离线报告](../eval-benchmark/reports/offline_ablation_v2_100.md)
+
+提交文件：[15 页离线演示](submission/exports/NightWatch_15页作品介绍.html) · [可编辑 PowerPoint](submission/exports/NightWatch_15页作品介绍.pptx) · [可编辑 Word](submission/exports/NightWatch_作品信息收集表与设计方案.docx)。

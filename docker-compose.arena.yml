@@ -1,0 +1,77 @@
+# Overlay: docker compose -f docker-compose.ecs.yml -f docker-compose.arena.yml [--profile full] up -d --build
+x-arena: &arena
+  image: nightwatch-chaos-arena:local
+  pull_policy: never
+  init: true
+  mem_limit: 128m
+  restart: unless-stopped
+  healthcheck:
+    test:
+      - CMD
+      - python
+      - -c
+      - "import os, urllib.request as r; r.build_opener(r.ProxyHandler({})).open('http://127.0.0.1:' + os.environ['ARENA_PORT'] + '/health', timeout=1).close()"
+    interval: 2s
+    timeout: 2s
+    retries: 5
+    start_period: 3s
+
+x-arena-client: &arena-client
+  environment:
+    ARENA_MODE: http
+    ARENA_BASE_URL: http://arena-controller:8100/api/v1/arena
+    MOCK_ARENA_BRIDGE_URL: ""
+  depends_on:
+    arena-controller: {condition: service_healthy}
+
+services:
+  bff-gateway: *arena-client
+  observe-mcp: *arena-client
+  action-mcp: *arena-client
+
+  arena-controller:
+    <<: *arena
+    environment:
+      ARENA_PORT: "8100"
+      API_GATEWAY_HOST: api-gateway
+      ORDER_SERVICE_HOST: order-service
+      PAYMENT_SERVICE_HOST: payment-service
+      INVENTORY_SERVICE_HOST: inventory-service
+      ARENA_TRAFFIC_ENABLED: "${ARENA_TRAFFIC_ENABLED:-true}"
+      ARENA_TRAFFIC_INTERVAL_SEC: "${ARENA_TRAFFIC_INTERVAL_SEC:-2}"
+    ports: ["${ARENA_BIND_HOST:-127.0.0.1}:8100:8100"]
+    depends_on:
+      api-gateway: {condition: service_healthy}
+      order-service: {condition: service_healthy}
+      payment-service: {condition: service_healthy}
+      inventory-service: {condition: service_healthy}
+
+  api-gateway:
+    <<: *arena
+    pull_policy: build
+    build: ./chaos-arena
+    command: ["python", "-m", "uvicorn", "services.api_gateway:app", "--host", "0.0.0.0", "--port", "8101", "--loop", "asyncio", "--http", "h11", "--ws", "none", "--timeout-graceful-shutdown", "2", "--no-access-log"]
+    environment:
+      ARENA_PORT: "8101"
+      ORDER_SERVICE_HOST: order-service
+
+  order-service:
+    <<: *arena
+    mem_limit: 192m
+    command: ["python", "-m", "uvicorn", "services.order_service:app", "--host", "0.0.0.0", "--port", "8102", "--loop", "asyncio", "--http", "h11", "--ws", "none", "--timeout-graceful-shutdown", "2", "--no-access-log"]
+    environment:
+      ARENA_PORT: "8102"
+      PAYMENT_SERVICE_HOST: payment-service
+      INVENTORY_SERVICE_HOST: inventory-service
+
+  payment-service:
+    <<: *arena
+    command: ["python", "-m", "uvicorn", "services.payment_service:app", "--host", "0.0.0.0", "--port", "8103", "--loop", "asyncio", "--http", "h11", "--ws", "none", "--timeout-graceful-shutdown", "2", "--no-access-log"]
+    environment:
+      ARENA_PORT: "8103"
+
+  inventory-service:
+    <<: *arena
+    command: ["python", "-m", "uvicorn", "services.inventory_service:app", "--host", "0.0.0.0", "--port", "8104", "--loop", "asyncio", "--http", "h11", "--ws", "none", "--timeout-graceful-shutdown", "2", "--no-access-log"]
+    environment:
+      ARENA_PORT: "8104"

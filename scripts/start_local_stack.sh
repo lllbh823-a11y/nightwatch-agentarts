@@ -139,7 +139,9 @@ if "$FULL"; then
   start_service chaos-arena "$PYTHON_BIN" -B "$REPO_ROOT/chaos-arena/local_arena.py"
 fi
 
-start_service bff "$PYTHON_BIN" -m uvicorn app:app --app-dir "$REPO_ROOT/bff-gateway" --host "$BIND_HOST" --port "$BFF_PORT" --workers 1
+start_service bff env OBSERVE_MCP_HEALTH_URL="http://127.0.0.1:$OBS_PORT/health" \
+  ACTION_MCP_HEALTH_URL="http://127.0.0.1:$ACT_PORT/health" \
+  "$PYTHON_BIN" -m uvicorn app:app --app-dir "$REPO_ROOT/bff-gateway" --host "$BIND_HOST" --port "$BFF_PORT" --workers 1
 start_service observe env MOCK_ARENA_BRIDGE_URL="$BRIDGE_URL" "$PYTHON_BIN" -m uvicorn observe_mcp:app --app-dir "$REPO_ROOT/mcp-servers" --host "$BIND_HOST" --port "$OBS_PORT" --workers 1
 start_service action env MOCK_ARENA_BRIDGE_URL="$BRIDGE_URL" "$PYTHON_BIN" -m uvicorn action_mcp:app --app-dir "$REPO_ROOT/mcp-servers" --host "$BIND_HOST" --port "$ACT_PORT" --workers 1
 if "$FULL"; then
